@@ -1,19 +1,19 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { defineAsyncComponent, ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { liveQuery } from 'dexie';
 import { db, categories, companions, companionImage, day, uid, saveTask, completeTask, saveOrder, moveToday, exportBackup, validateBackup, restoreBackup, type Task, type Profile, type Session, type Backup } from './data';
 import { focus, startFocus, pauseFocus, resumeFocus, finishFocus, hydrateFocus } from './focus';
-import ParentGate from './ParentGate.vue';
-import ParentDashboard from './ParentDashboard.vue';
+const ParentGate = defineAsyncComponent(() => import('./ParentGate.vue'));
+const ParentDashboard = defineAsyncComponent(() => import('./ParentDashboard.vue'));
 import { parentSession, lockParent, touchParent, requireParent } from './parent-session';
 import { supportLabels } from './support';
-import Planner from './Planner.vue';
-import Rewards from './Rewards.vue';
+const Planner = defineAsyncComponent(() => import('./Planner.vue'));
+const Rewards = defineAsyncComponent(() => import('./Rewards.vue'));
 import OfflineStatus from './OfflineStatus.vue';
 import { registerUpdateGuard } from './update-safety';
-import GrowthProgress from './GrowthProgress.vue';
-import ChildPlans from './ChildPlans.vue';
+const GrowthProgress = defineAsyncComponent(() => import('./GrowthProgress.vue'));
+const ChildPlans = defineAsyncComponent(() => import('./ChildPlans.vue'));
 import { maintainProgress, setTaskPaused } from './progression';
 const route=useRoute(),router=useRouter();
 const requestedPage=computed(()=>route.path==='/'?'today':route.path.slice(1));
