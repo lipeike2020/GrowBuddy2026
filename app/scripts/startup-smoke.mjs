@@ -2,6 +2,7 @@ import { chromium, expect } from '@playwright/test';
 const browser=await chromium.launch({channel:'msedge'});
 try {
  const legacy=await browser.newContext();
+ await legacy.addInitScript(()=>Object.defineProperty(Crypto.prototype,'subtle',{value:undefined,configurable:true}));
  await legacy.addInitScript(()=>Object.defineProperty(Crypto.prototype,'randomUUID',{value:undefined,configurable:true}));
  const legacyPage=await legacy.newPage();
  await legacyPage.goto('http://127.0.0.1:4173/');
@@ -10,6 +11,15 @@ try {
  await legacyPage.getByLabel('怎么称呼你？').fill('兼容测试');
  await legacyPage.getByRole('button',{name:'一起出发'}).click();
  await expect(legacyPage.getByRole('heading',{name:'今日行动',exact:true})).toBeVisible();
+ await legacyPage.getByRole('button',{name:'家长入口'}).click();
+ const pin=legacyPage.getByLabel('6位数字口令',{exact:true});
+ await pin.fill('246810');
+ await legacyPage.getByLabel('再次输入口令').fill('246810');
+ await legacyPage.getByRole('button',{name:'保存家长口令'}).click();
+ await expect(legacyPage.getByRole('heading',{name:'输入家长口令'})).toBeVisible();
+ await pin.fill('246810');
+ await legacyPage.getByRole('button',{name:'进入家长管理'}).click();
+ await expect(legacyPage.getByRole('heading',{name:'家长管理'})).toBeVisible();
  await legacy.close();
  const context=await browser.newContext(), page=await context.newPage(), requests=[];
  page.on('request',r=>requests.push(r.url()));

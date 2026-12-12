@@ -9,6 +9,19 @@ import { recordSupport, supportReport, weekRange } from '../src/support';
 import { saveGoal, useTemplate } from '../src/progression';
 
 const at = Date.parse('2026-09-27T19:00:00+08:00');
+it('原生与无 subtle 环境能互相验证家长口令', async () => {
+  await setParentPin('123456', '123456');
+  vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
+  try {
+    await expect(unlockParent('111111')).rejects.toThrow('口令不正确');
+    await unlockParent('123456');
+    await setParentPin('654321', '654321');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  await unlockParent('654321');
+  expect(parentSession.unlocked).toBe(true);
+}, 15000);
 const task: Task = { id: 't', name: '整理书包', category: '习惯', criteria: '按课表放好课本', date: '2026-09-27', minutes: 5, stars: 5, status: 'todo', createdAt: at };
 const prize = { id: 'p', name: '公园野餐', description: '一起去公园', costStars: 3, enabled: true, version: 0, createdAt: at, updatedAt: at };
 beforeEach(async () => {

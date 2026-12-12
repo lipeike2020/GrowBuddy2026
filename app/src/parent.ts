@@ -3,6 +3,10 @@ import { lockParent, requireParent, unlockParentSession } from './parent-session
 
 const hex = (bytes: Uint8Array) => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
 async function digest(pin: string, salt: string) {
+  if (!crypto.subtle?.importKey || !crypto.subtle?.deriveBits) {
+    const { portableDigest } = await import('./portable-digest');
+    return hex(await portableDigest(pin, salt));
+  }
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
   return hex(new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new TextEncoder().encode(salt), iterations: 100_000, hash: 'SHA-256' }, key, 256)));
 }
