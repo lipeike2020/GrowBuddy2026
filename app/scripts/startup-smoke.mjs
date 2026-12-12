@@ -1,6 +1,16 @@
 import { chromium, expect } from '@playwright/test';
 const browser=await chromium.launch({channel:'msedge'});
 try {
+ const legacy=await browser.newContext();
+ await legacy.addInitScript(()=>Object.defineProperty(Crypto.prototype,'randomUUID',{value:undefined,configurable:true}));
+ const legacyPage=await legacy.newPage();
+ await legacyPage.goto('http://127.0.0.1:4173/');
+ await legacyPage.getByRole('link',{name:'开始使用',exact:true}).first().click();
+ await expect(legacyPage.getByRole('button',{name:'一起出发'})).toBeVisible();
+ await legacyPage.getByLabel('怎么称呼你？').fill('兼容测试');
+ await legacyPage.getByRole('button',{name:'一起出发'}).click();
+ await expect(legacyPage.getByRole('heading',{name:'今日行动',exact:true})).toBeVisible();
+ await legacy.close();
  const context=await browser.newContext(), page=await context.newPage(), requests=[];
  page.on('request',r=>requests.push(r.url()));
  await page.goto('http://127.0.0.1:4173/#/today');

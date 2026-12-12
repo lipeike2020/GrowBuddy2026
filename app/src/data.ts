@@ -38,7 +38,8 @@ export class ForestDB extends Dexie {
  }
 }
 export const db=new ForestDB();
-export const uid=()=>crypto.randomUUID();
+import { uid } from './id';
+export { uid } from './id';
 export async function saveTask(input:Task){requireParent();const task=taskSchema.parse(input);await db.transaction('rw',db.tasks,async()=>{const old=await db.tasks.get(task.id);if(old&&['done','partial','ended'].includes(old.status))throw Error('这项任务已经记录结果。');if(old){task.status=old.status;task.planId=old.planId;task.occurrenceDate=old.occurrenceDate;task.pauseSource=old.pauseSource;}if(old?.locked!==undefined)task.locked=old.locked;if(old?.planId&&old.stars!==task.stars)task.rewardOverride=true;await db.tasks.put(task);});}
 export async function completeTask(id:string,result:'done'|'partial',note='',mood=''){
  await db.transaction('rw',[db.tasks,db.ledger,db.sessions,db.profiles,db.journeys,db.bindings],async()=>{const task=await db.tasks.get(id);if(!task)throw Error('找不到这项任务');if(['done','partial'].includes(task.status))return;if(!['todo','started'].includes(task.status))throw Error('请先恢复这项安排，再记录结果');
