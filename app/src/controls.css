@@ -1,0 +1,96 @@
+/* Shared tap targets and consistent focus rings */
+.app-shell :is(button,.file-button,.bottom-nav a,.parent-links a){
+  min-width:0;max-width:100%;touch-action:manipulation;
+  -webkit-tap-highlight-color:#39745a22;
+}
+.app-shell button{min-height:44px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+.app-shell :focus-visible{outline:3px solid #99621e;outline-offset:3px}
+.app-shell .actions,.app-shell .section-heading{flex-wrap:wrap}
+.app-shell :is(.actions,.section-heading,.report-controls,.record-row)>*{min-width:0;max-width:100%}
+.app-shell .segmented button{padding-inline:clamp(4px,1.5vw,16px)}
+.app-shell .segmented button.active{color:#24553e;background:#fff;box-shadow:0 2px 6px #214b3121}
+.app-shell .bottom-nav{bottom:max(10px,env(safe-area-inset-bottom))}
+.app-shell{padding-bottom:calc(128px + env(safe-area-inset-bottom))}
+.app-shell .toast{bottom:calc(110px + env(safe-area-inset-bottom));pointer-events:none}
+
+/* Parent actions */
+.adult .panel{border-radius:16px;box-shadow:none;border-color:#dce6db}
+.adult button,.adult .file-button{border-radius:12px;font-size:16px}
+.adult .primary{background:#30694f;box-shadow:none;min-height:48px}
+.adult .secondary{color:#315d49;min-height:46px}
+.adult .parent-links{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.adult .parent-links a{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;
+  gap:8px;padding:12px;border-radius:14px;font-size:16px;font-weight:650}
+.adult .parent-links img{width:26px;height:26px;object-fit:contain}
+.adult .parent-links small{color:#814511;background:#ffedc7;border-radius:20px;padding:3px 9px}
+.adult .support-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(116px,100%),1fr));gap:8px}
+.adult .support-options button{padding:8px 4px}
+.adult .support-options button[aria-pressed=true]{background:#30694f;color:white}
+.adult .support-record h3{margin-bottom:4px}
+.adult .parent-dashboard summary{cursor:pointer;color:#45694f;font-size:15px;padding-block:10px}
+.adult .bottom-nav{grid-template-columns:repeat(4,minmax(0,1fr))}
+.adult .bottom-nav a.active{background:#deede1;color:#214d39}
+
+/* Child actions */
+.junior .task-card.featured{border:2px solid #bcd9ae;background:linear-gradient(130deg,#f4fbe9,#fffef9 65%);box-shadow:0 5px 0 #e0ebd3}
+.junior .task-card .eyebrow{display:inline-block;background:#dfefcd;color:#386039;border-radius:18px;padding:4px 12px}
+.junior .buddy-note{border-radius:22px 22px 22px 6px;background:#fff6dc;color:#684c26;border:1px solid #f4dfaf}
+.junior .primary:not(:disabled){background:linear-gradient(#398460,#2d734f);border-color:#306e4d;
+  box-shadow:0 4px 0 #21563b,inset 0 2px 0 #ffffff40;border-radius:18px;min-height:52px}
+.junior .task-actions .secondary{color:#72430f;background:#ffe5a9;border-color:#f2cf80;box-shadow:0 4px 0 #dca654;border-radius:18px}
+.junior .moods button[aria-pressed=true]{border-color:#b97522;background:#fff0ca}
+.junior button:active:not(:disabled),.adult button:active:not(:disabled){filter:brightness(.94);box-shadow:inset 0 2px 5px #26432f24}
+@keyframes forest-pop{0%{transform:scale(.9)}60%{transform:scale(1.12) rotate(-5deg)}100%{transform:scale(1)}}
+@media(prefers-reduced-motion:no-preference){
+  html:not(.reduced-motion) .junior button:active:not(:disabled),
+  html:not(.reduced-motion) .child-nav a:active{transform:translateY(3px) scale(.97);transition-duration:60ms}
+  html:not(.reduced-motion) .junior .moods button[aria-pressed=true] img,
+  html:not(.reduced-motion) .child-nav a.active img,
+  html:not(.reduced-motion) .junior .companion-option.selected img{animation:forest-pop .32s ease-out}
+}
+@media(max-width:760px){
+  .adult .parent-links{grid-template-columns:1fr}
+  .adult .parent-links a{justify-content:flex-start;padding:11px 16px}
+  .adult .parent-links small{margin-left:auto}
+  .adult .topbar .brand span{display:none}
+  .app-shell .bottom-nav{width:calc(100% - 16px);padding:5px;border-radius:21px}
+  .adult .bottom-nav a{font-size:14px;gap:4px;min-height:60px;flex-direction:column;padding:3px}
+  .app-shell .bottom-nav.child-nav a{min-height:64px;font-size:14px}
+  .app-shell .report-controls .date-controls,.adult .parent-dashboard .date-controls{
+    display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:4px;width:100%}
+  .app-shell .date-controls span,.adult .parent-dashboard .date-controls span{white-space:normal;text-align:center;font-size:14px;text-wrap:balance}
+  .app-shell .date-controls button,.adult .parent-dashboard .date-controls button{width:44px;padding:0}
+  .app-shell .growth-links,.app-shell .task-actions,.app-shell .focus-actions,.adult .plan-actions,
+  .app-shell .section-heading .actions,.app-shell .reward-confirm .actions,.adult .planning-editor .actions{
+    display:grid;width:100%;grid-template-columns:repeat(auto-fit,minmax(min(122px,100%),1fr));gap:10px}
+  .app-shell .growth-links{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+  .app-shell .growth-links button,.adult .plan-actions button{padding:8px 3px;font-size:14px}
+  .app-shell .segmented{width:100%;min-width:0}
+  .app-shell .segmented button{font-size:14px;padding:8px 3px}
+  .app-shell .record-row{flex-wrap:wrap;gap:8px}
+  .app-shell .record-row>div:first-child{flex:1 1 130px}
+  .app-shell .moods{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .app-shell .moods img{max-width:100%}
+  .app-shell .plans-heading.page-heading .eyebrow{white-space:normal}
+  .app-shell .reward-grid{grid-template-columns:repeat(auto-fit,minmax(min(146px,100%),1fr))}
+  .app-shell .reward-card button{font-size:15px}
+  .adult .category-tabs{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}
+  .adult .category-tabs button{padding:6px 2px;min-height:68px;font-size:14px}
+}
+@media(max-width:480px){
+  .adult .topbar{display:grid;grid-template-columns:auto 1fr;gap:4px}
+  .adult .topbar .brand{font-size:17px;gap:4px}
+  .adult .topbar .brand img{width:29px;height:29px}
+  .adult .topbar>.actions button{padding:7px 9px;font-size:14px}
+  .adult .support-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .adult .support-options button:last-child:nth-child(odd){grid-column:1/-1}
+  .app-shell .growth-links button{font-size:clamp(13px,3.65vw,16px)}
+  .app-shell .reward-order{flex-wrap:wrap}
+  .app-shell .reward-order>div{flex:1 1 200px}
+}
+@media(max-width:360px){
+  .adult .topbar{display:flex;flex-wrap:wrap}
+  .adult .topbar>.actions{flex:1 0 100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+  .adult .bottom-nav a{font-size:13px}
+  .app-shell .task-actions,.app-shell .focus-actions{grid-template-columns:1fr}
+}

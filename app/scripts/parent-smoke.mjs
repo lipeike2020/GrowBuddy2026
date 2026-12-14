@@ -8,7 +8,25 @@ page.on('pageerror', e => errors.push(e.message));
 const base = process.env.GROWBUDDY_TEST_URL || 'http://127.0.0.1:4173';
 if (!['localhost','127.0.0.1'].includes(new URL(base).hostname)) throw Error('UI smoke tests require a local server');
 const output='test-results/parent-smoke';await fs.mkdir(output,{recursive:true});
-const shot=async name=>{await page.screenshot({path:`${output}/${name}.png`,fullPage:true});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);};
+const shot=async name=>{
+ const original=page.viewportSize();
+ for(const width of original.width===390?[320,360,375,390,430,768]:[original.width]){
+  await page.setViewportSize({width,height:original.height});
+  await page.screenshot({path:`${output}/${name}-${width}.png`,fullPage:true});
+  const issues=await page.evaluate(()=>{
+   const problems=document.documentElement.scrollWidth>innerWidth?['page overflow']:[];
+   for(const el of document.querySelectorAll('button,.bottom-nav a,.parent-links a')){
+    const rect=el.getBoundingClientRect();
+    if(rect.width && (rect.left < -1 || rect.right>innerWidth+1 || el.scrollWidth>el.clientWidth+2))
+     problems.push(el.textContent.trim());
+   }
+   return problems;
+  });
+  expect.soft(issues,`${name} at ${width}`).toEqual([]);
+  if(issues.length)errors.push({name,width,issues});
+ }
+ await page.setViewportSize(original);
+};
 const unlock=async()=>{await page.getByRole('button',{name:'家长入口',exact:true}).click();await page.getByLabel('6位数字口令',{exact:true}).fill('246810');await page.getByRole('button',{name:'进入家长管理',exact:true}).click();await expect(page.getByRole('heading',{name:'家长管理',exact:true})).toBeVisible();};
 try {
  await page.goto(base+'/#/today');

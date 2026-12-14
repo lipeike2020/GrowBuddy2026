@@ -5,11 +5,13 @@ import { db, day, type Task } from './data';
 import { recordSupport, supportLabels, supportReport, weekRange, type Support } from './support';
 import { setParentPin } from './parent';
 import { registerUpdateGuard } from './update-safety';
-const props = defineProps<{ today: string }>();
+import { templates, startWeek } from './progression';
+const selected=ref<string[]>(['bag-v1']),fresh=ref(false);
+const props = defineProps<{ today: string; lastExport:string }>();
 const emit = defineEmits<{ notice: [message: string] }>();
 const tasks = ref<Task[]>([]), requests = ref(0), offset = ref(0), busy = ref(false), error = ref('');
 const showPin = ref(false), pin = ref(''), confirmPin = ref('');
-const sub = liveQuery(async () => ({ tasks: await db.tasks.toArray(), requests: await db.redemptions.where('status').equals('requested').count() })).subscribe({ next: d => { tasks.value = d.tasks; requests.value = d.requests; }, error: e => error.value = String(e) });
+const sub = liveQuery(async () => ({ goals:await db.goals.count(), tasks: await db.tasks.toArray(), requests: await db.redemptions.where('status').equals('requested').count() })).subscribe({ next: d => { fresh.value=!d.goals&&!d.tasks.length; tasks.value = d.tasks; requests.value = d.requests; }, error: e => error.value = String(e) });
 onUnmounted(() => sub.unsubscribe());
 onUnmounted(registerUpdateGuard(() => busy.value || showPin.value));
 const dates = computed(() => weekRange(props.today, offset.value));
@@ -28,8 +30,22 @@ async function record(task: Task, value: Support) {
 </script>
 <template>
  <main class="parent-dashboard">
+  <p v-if="tasks.length && (!lastExport || Date.parse(today)-Date.parse(lastExport)>=604800000)" class="criteria">记录只在当前浏览器。<a href="#/settings">本周记得备份</a></p>
   <section class="page-heading"><div><div class="eyebrow">看见努力，也看见慢慢独立</div><h1>家长管理</h1><p>今天完整完成 {{ todayRecords.filter(t => t.status === 'done').length }} 件，部分完成 {{ todayRecords.filter(t => t.status === 'partial').length }} 件；{{ missing }} 件尚未记录陪伴情况。</p></div></section>
-  <div class="parent-links"><a class="primary" href="#/explore">管理任务与计划</a><a class="secondary" href="#/growth/rewards">礼品与兑换 · {{ requests }} 份待确认</a><a class="secondary" href="#/settings">备份与设置</a></div>
+  <section v-if="fresh" class="panel starter">
+    <h2>和孩子选好第一周的小事</h2>
+    <p>从今天起连续 7 天，每件完成得 1 颗星。自动建立目标和计划，可在管理安排中调整。</p>
+    <label v-for="item in templates" :key="item.id" class="checkbox-row">
+      <input type="checkbox" v-model="selected" :value="item.id" :disabled="busy">
+      {{ item.taskName }} · {{ item.minutes }} 分钟
+    </label>
+    <button class="primary" :disabled="busy || !selected.length" @click="act(async()=>{await startWeek(selected);emit('notice','第一周已安排好，点击返回孩子界面开始吧')})">安排第一周</button>
+  </section>
+  <div class="parent-links">
+   <a class="primary" href="#/explore"><img src="./assets/icons/themed/ListChecks.svg" alt="">管理任务与计划</a>
+   <a class="secondary" href="#/growth/rewards"><img src="./assets/gift-default.webp" alt="">礼品与兑换 <small v-if="requests">{{ requests }} 份待确认</small></a>
+   <a class="secondary" href="#/settings"><img src="./assets/icons/themed/Settings.svg" alt="">备份与设置</a>
+  </div>
   <p v-if="error" class="error" role="alert">{{ error }}</p>
   <section class="panel support-summary">
    <div class="section-heading"><h2>{{ offset === 0 ? '本周' : '这周' }}的陪伴记录</h2><div class="date-controls"><button aria-label="上一周" @click="offset--">‹</button><span>{{ dates[0] }} — {{ dates[1] }}</span><button aria-label="下一周" :disabled="offset>=0" @click="offset++">›</button></div></div>
@@ -38,8 +54,9 @@ async function record(task: Task, value: Support) {
    <p class="small muted">按实际完成日期统计，只统计完整完成的任务。不比较分数，也不根据缺失记录推测进步。</p>
   </section>
   <section class="panel">
-   <h2>补充陪伴情况 · 可以跳过，也可以修改</h2>
-   <p class="small muted">自己完成：无需提醒，自己开始并完成。提醒后完成：提醒开始后，主要由孩子完成。一起完成：过程中有较多陪伴或帮助。亲子活动可选“不适用”。这些记录不改变奖励。</p>
+   <h2>补充陪伴情况</h2>
+   <details><summary>可跳过或修改，不影响奖励 · 查看说明</summary>
+   <p class="small muted">自己完成：无需提醒，自己开始并完成。提醒后完成：提醒开始后，主要由孩子完成。一起完成：过程中有较多陪伴或帮助。亲子活动可选“不适用”。</p></details>
    <article v-for="task in records" :key="task.id" class="support-record">
     <h3>{{ task.name }}</h3><p class="small muted">{{ day(task.resultAt) }} · {{ task.status === 'done' ? '完整完成' : '做了一部分（不计入上方统计）' }}</p>
     <div class="support-options" :aria-label="task.name+'的陪伴情况'"><button v-for="(label, value) in supportLabels" :key="value" :class="(task.support ?? 'unrecorded') === value ? 'primary' : 'secondary'" :aria-pressed="(task.support ?? 'unrecorded') === value" :disabled="busy || task.status === 'partial' && ['independent','reminded'].includes(value)" @click="record(task,value)">{{ label }}</button></div>

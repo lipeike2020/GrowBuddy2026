@@ -7,7 +7,12 @@ export async function saveGoal(input:Goal,expectedVersion=0){requireParent();con
 
 async function generateWindow(today:string){let count=0;for(const plan of await db.plans.where('status').equals('active').toArray()){
  const goal=await db.goals.get(plan.goalId);if(goal?.status!=='active')continue;
- for(let n=0;n<7;n++){const date=addDays(today,n),rule=effectiveSchedule(plan,date);if(!occursOn(rule,date))continue;if(await db.tasks.where('[planId+occurrenceDate]').equals([plan.id,date]).count())continue;
+ for(let n=0;n<7;n++){const date=addDays(today,n),rule=effectiveSchedule(plan,date);if(!occursOn(rule,date))continue;const old=await db.tasks.where('[planId+occurrenceDate]').equals([plan.id,date]).first();
+ if(old){
+  if(old.scheduleExcluded&&old.status==='ended'&&old.locked===undefined&&old.resultAt===undefined&&old.date>=today&&old.pauseSource!=='user')
+   await db.tasks.update(old.id,{status:'todo',scheduleExcluded:false,planVersion:rule.version,name:rule.taskName,criteria:rule.criteria,minutes:rule.minutes,stars:old.rewardOverride?old.stars:rule.stars});
+  continue;
+ }
  const task:Task={id:plan.id+':'+date,planId:plan.id,occurrenceDate:date,planVersion:rule.version,name:rule.taskName,category:rule.category,criteria:rule.criteria,date,minutes:rule.minutes,stars:rule.stars,status:'todo',createdAt:Date.now()};await db.tasks.add(task);count++;}}
  return count;
 }
@@ -46,6 +51,15 @@ export const templates=[
  {id:'drawing-v1',name:'画出我的小世界',taskName:'画一幅观察日记',category:'兴趣' as const,criteria:'画下今天发现的一件有趣的事。',goalCriteria:'完成一组观察画，并介绍自己的发现。',minutes:20,asset:'06'},
  {id:'help-v1',name:'成为家里的小帮手',taskName:'做一件力所能及的家务',category:'成长' as const,criteria:'选一件家务，独立完成并收好工具。',goalCriteria:'学会一种家务，能独立完成。',minutes:10,asset:'16'}
 ];
+export async function startWeek(ids:string[]){
+ requireParent();
+ const selected=templates.filter(t=>ids.includes(t.id)),today=day();
+ if(!selected.length)throw Error('请先选一件小事');
+ await db.transaction('rw',db.goals,db.plans,db.tasks,async()=>{
+  if(await db.tasks.count()||await db.goals.count())throw Error('已有安排，请到管理安排查看');
+  for(const item of selected)await useTemplate(item.id,today,addDays(today,6),1);
+ });
+}
 export interface TemplateOptions {name:string;goalCriteria:string;taskName:string;criteria:string;minutes:number;frequency:Plan['frequency'];weekdays:number[]}
 export async function useTemplate(templateId:string,startDate:string,endDate:string,stars:number,custom?:TemplateOptions){requireParent();
  const source=templates.find(t=>t.id===templateId);if(!source)throw Error('找不到模板');

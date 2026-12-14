@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { parentSession } from './parent-session';
 import { registerUpdateGuard } from "./update-safety";
 import { ref,computed,onUnmounted } from 'vue';
 import { liveQuery } from 'dexie';
@@ -26,7 +27,7 @@ onUnmounted(registerUpdateGuard(()=>busy.value||confirmNew.value));
   <p v-if="error" class="error" role="alert">{{error}}</p>
   <template v-if="mode==='收获概览'">
    <div class="stats"><div class="panel"><strong>{{periodAwards.filter(a=>a.sourceType==='goal').length}}</strong><span>本期达成目标</span></div><div class="panel"><strong>{{periodAwards.filter(a=>a.sourceType==='plan').length}}</strong><span>本期完成计划</span></div><div class="panel"><strong>{{periodHappy}}</strong><span>本期新增开心值</span></div><div class="panel"><strong>{{periodAwards.filter(a=>a.sourceType==='journey').length}}</strong><span>本期成长之星</span></div></div>
-   <section class="panel"><h3>本期目标与计划回顾</h3><div v-for="a in periodAwards.filter(a=>a.sourceType!=='journey')" :key="a.id" class="record-row"><div>{{a.name}}<small>{{day(a.at)}} · {{a.sourceType==='goal'?'目标达成':'计划完成'}}</small></div><img :src="'./assets/'+a.assetId+'.webp'" alt="获得的收藏" width="64" height="64"></div><p v-if="!periodAwards.some(a=>a.sourceType!=='journey')" class="muted">这个时间范围还没有达成记录。</p><p class="small muted">当前进行中：{{goals.filter(g=>g.status==='active').length}} 个目标、{{plans.filter(p=>p.status==='active').length}} 项计划。到探索发现查看和回顾。</p></section>
+   <section class="panel"><h3>本期目标与计划回顾</h3><div v-for="a in periodAwards.filter(a=>a.sourceType!=='journey')" :key="a.id" class="record-row"><div>{{a.name}}<small>{{day(a.at)}} · {{a.sourceType==='goal'?'目标达成':'计划完成'}}</small></div><img :src="'./assets/'+a.assetId+'.webp'" alt="获得的收藏" width="64" height="64"></div><p v-if="!periodAwards.some(a=>a.sourceType!=='journey')" class="muted">这个时间范围还没有达成记录。</p><p class="small muted">当前进行中：{{goals.filter(g=>g.status==='active').length}} 个目标、{{plans.filter(p=>p.status==='active').length}} 项计划。<a v-if="parentSession.unlocked" href="#/explore">去管理安排回顾</a><a v-else href="#/plans">去成长计划看看</a></p></section>
   </template>
   <template v-if="mode==='伙伴旅程'">
    <section class="panel"><div class="journey-stage"><img :src="currentImage" :alt="companionName(profile.companion)"><div><span class="eyebrow">当前伙伴</span><h2>{{companionName(profile.companion)}} · {{current?['幼年期','少年期','成熟期'][current.stage-1]:'幼年期'}}</h2><p>{{current?.endedAt?'这段旅程已经完成啦':`本阶段开心值 ${current?.points??0} / ${[10,20,30][(current?.stage??1)-1]}`}}</p><progress :value="current?.points??0" :max="[10,20,30][(current?.stage??1)-1]" aria-label="当前阶段开心值"></progress><p class="small">本段旅程 {{current?.total??0}} / 60 个开心日</p></div></div>

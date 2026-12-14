@@ -134,3 +134,10 @@ label{color:#627657;font-weight:500}
  .growth-heading h1,.rewards-page>.page-heading h1{font-size:27px}.balance strong{font-size:26px}
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}}
+.starter{margin-bottom:20px}
+.starter label{min-height:44px}
+.buddy-note{display:flex;gap:12px;align-items:center;background:#f2f7e9;color:#315640;border-radius:18px;padding:10px 16px;font-weight:600;overflow-wrap:anywhere}
+.buddy-note img{width:42px;height:42px;object-fit:contain}
+.result-footer{position:sticky;bottom:0;background:#fffef8;padding:8px 0;display:grid;gap:6px}
+@keyframes buddy-greet{35%{transform:translateY(-7px) rotate(-5deg)}70%{transform:rotate(3deg)}}
+@media(prefers-reduced-motion:no-preference){html:not(.reduced-motion) .buddy-motion{animation:buddy-greet .65s ease-out}}
