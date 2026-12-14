@@ -1,16 +1,36 @@
 import { requireParent } from './parent-session';
-import { db, day, uid, type Profile, type Task } from './data';
+import { db, day, weeklyProgress, uid, type Profile, type Task } from './data';
 import { goalSchema, planSchema, dateSchema, addDays, occursOn, advanceJourney, scheduleSnapshot, effectiveSchedule, type Goal, type Plan } from './progression-model';
 export { addDays, occursOn } from './progression-model';
 
 export async function saveGoal(input:Goal,expectedVersion=0){requireParent();const goal=goalSchema.parse({...input,version:expectedVersion+1});await db.transaction('rw',db.goals,async()=>{const old=await db.goals.get(goal.id);if((old?.version??0)!==expectedVersion)throw Error('目标已在其他页面更新，请重新打开');if(old?.status==='done')throw Error('已达成目标只能查看');await db.goals.put({...goal,status:old?.status??'active',createdAt:old?.createdAt??goal.createdAt,version:expectedVersion+1});});}
 
+export async function chooseWeekly(id:string,defer=false){
+ return db.transaction('rw',db.plans,db.goals,db.tasks,async()=>{
+  const today=day(),plan=await db.plans.get(id);
+  if(!plan||(await db.goals.get(plan.goalId))?.status!=='active')throw Error('请先恢复计划');
+  const tasks=await db.tasks.where('planId').equals(id).toArray();
+  const {rule,active,count,target,current}=weeklyProgress(plan,tasks,today);
+  if(!active||count>=target)throw Error('本周安排已更新');
+  if(current){
+   if(defer&&current.flexible&&current.locked===undefined&&current.status==='todo'){await db.tasks.delete(current.id);return;}
+   if(!defer&&['todo','started'].includes(current.status))return current.id;
+   throw Error('今天的安排已有记录');
+  }
+  if(defer)return;
+  const old=tasks.find(t=>t.occurrenceDate===today);
+  if(old&&(old.locked!==undefined||old.resultAt!==undefined))throw Error('今天已有记录');
+  const task:Task={id:old?.id??id+':'+today,planId:id,occurrenceDate:today,flexible:true,planVersion:rule.version,name:rule.taskName,category:rule.category,criteria:rule.criteria,date:today,minutes:rule.minutes,stars:rule.stars,status:'todo',createdAt:Date.now()};
+  await db.tasks.put(task);
+  return task.id;
+ });
+}
 async function generateWindow(today:string){let count=0;for(const plan of await db.plans.where('status').equals('active').toArray()){
  const goal=await db.goals.get(plan.goalId);if(goal?.status!=='active')continue;
  for(let n=0;n<7;n++){const date=addDays(today,n),rule=effectiveSchedule(plan,date);if(!occursOn(rule,date))continue;const old=await db.tasks.where('[planId+occurrenceDate]').equals([plan.id,date]).first();
  if(old){
   if(old.scheduleExcluded&&old.status==='ended'&&old.locked===undefined&&old.resultAt===undefined&&old.date>=today&&old.pauseSource!=='user')
-   await db.tasks.update(old.id,{status:'todo',scheduleExcluded:false,planVersion:rule.version,name:rule.taskName,criteria:rule.criteria,minutes:rule.minutes,stars:old.rewardOverride?old.stars:rule.stars});
+   await db.tasks.update(old.id,{status:'todo',flexible:false,scheduleExcluded:false,planVersion:rule.version,name:rule.taskName,criteria:rule.criteria,minutes:rule.minutes,stars:old.rewardOverride?old.stars:rule.stars});
   continue;
  }
  const task:Task={id:plan.id+':'+date,planId:plan.id,occurrenceDate:date,planVersion:rule.version,name:rule.taskName,category:rule.category,criteria:rule.criteria,date,minutes:rule.minutes,stars:rule.stars,status:'todo',createdAt:Date.now()};await db.tasks.add(task);count++;}}
@@ -23,7 +43,7 @@ export async function savePlan(input:Plan,expectedVersion=0,effectiveDate=day())
  const next:Plan={...plan,category:goal.category,status:old?.status??'active',version:expectedVersion+1,createdAt:old?.createdAt??plan.createdAt};
  next.scheduleHistory=old?[...(old.scheduleHistory??[scheduleSnapshot(old,'0001-01-01')]).filter(s=>s.from<effectiveDate),scheduleSnapshot(next,effectiveDate)]:[scheduleSnapshot(next,'0001-01-01')];
  await db.plans.put(next);
- let updated=0;if(old){for(const t of await db.tasks.where('planId').equals(plan.id).toArray()){if(t.date<effectiveDate||t.locked!==undefined||!['todo','paused'].includes(t.status)||t.pauseSource==='user')continue;if(!occursOn(next,t.occurrenceDate!)){await db.tasks.update(t.id,{status:'ended',scheduleExcluded:true});}else await db.tasks.update(t.id,{name:next.taskName,criteria:next.criteria,minutes:next.minutes,stars:t.rewardOverride?t.stars:next.stars,planVersion:next.version});updated++;}}
+ let updated=0;if(old){for(const t of await db.tasks.where('planId').equals(plan.id).toArray()){if(t.date<effectiveDate||t.locked!==undefined||!['todo','paused'].includes(t.status)||t.pauseSource==='user')continue;if(!(t.flexible&&next.frequency==='weeklyCount'&&t.date>=next.startDate&&t.date<=next.endDate)&&!occursOn(next,t.occurrenceDate!)){await db.tasks.update(t.id,{status:'ended',scheduleExcluded:true});}else await db.tasks.update(t.id,{flexible:next.frequency==='weeklyCount',name:next.taskName,criteria:next.criteria,minutes:next.minutes,stars:t.rewardOverride?t.stars:next.stars,planVersion:next.version});updated++;}}
  const generated=await generateWindow(day());return {updated,generated};});
 }
 async function changePlanState(plan:Plan,paused:boolean,byGoal=false){
@@ -43,7 +63,16 @@ export async function settleDays(today=day()){await db.transaction('rw',db.tasks
  for(const binding of (await db.bindings.toArray()).filter(b=>b.date<today).sort((a,b)=>a.date.localeCompare(b.date))){if(await db.settlements.get(binding.date))continue;const count=await db.tasks.filter(t=>t.status==='done'&&t.resultAt!==undefined&&day(t.resultAt)===binding.date).count(),journey=await db.journeys.get(binding.journeyId);if(!journey)throw Error('旅程记录缺失');const delta=count>=4&&!journey.endedAt?1:0;await db.settlements.add({date:binding.date,journeyId:journey.id,count,delta});if(delta){const at=Date.parse(addDays(binding.date,1)+'T00:00:00+08:00'),next=advanceJourney(journey,at);await db.journeys.put(next);if(next.endedAt)await db.awards.add({id:'journey:'+journey.id,sourceType:'journey',sourceId:journey.id,assetId:'star-'+journey.companionId,name:'伙伴成长之星',at});}}
  });}
 let maintenance:Promise<void>|undefined;
-export function maintainProgress(){if(!maintenance)maintenance=(async()=>{await settleDays();await db.transaction('rw',db.profiles,db.journeys,async()=>{const profile=await db.profiles.get('student');if(profile&&!await db.journeys.where('companionId').equals(profile.companion).count())await db.journeys.add({id:uid(),companionId:profile.companion,stage:1,points:0,total:0,startedAt:Date.now()});});await generateTasks();})().finally(()=>maintenance=undefined);return maintenance;}
+export function maintainProgress(){if(!maintenance)maintenance=(async()=>{await settleDays();
+ const today=day();
+ await db.transaction('rw',db.tasks,db.sessions,async()=>{
+  const expired=await db.tasks.where('date').below(today).filter(t=>!!t.flexible&&['todo','started','paused'].includes(t.status)).toArray();
+  for(const t of expired){
+   if(await db.sessions.where('taskId').equals(t.id).filter(s=>s.status!=='ended').count())continue;
+   await db.tasks.update(t.id,{status:'ended'});
+  }
+ });
+ await db.transaction('rw',db.profiles,db.journeys,async()=>{const profile=await db.profiles.get('student');if(profile&&!await db.journeys.where('companionId').equals(profile.companion).count())await db.journeys.add({id:uid(),companionId:profile.companion,stage:1,points:0,total:0,startedAt:Date.now()});});await generateTasks();})().finally(()=>maintenance=undefined);return maintenance;}
 
 export const templates=[
  {id:'reading-v1',name:'读懂一本喜欢的书',taskName:'阅读一段故事',category:'学习' as const,criteria:'读完一段，说说最喜欢的情节。',goalCriteria:'读完一本书，分享人物和最喜欢的故事。',minutes:15,asset:'11'},
@@ -60,11 +89,11 @@ export async function startWeek(ids:string[]){
   for(const item of selected)await useTemplate(item.id,today,addDays(today,6),1);
  });
 }
-export interface TemplateOptions {name:string;goalCriteria:string;taskName:string;criteria:string;minutes:number;frequency:Plan['frequency'];weekdays:number[]}
+export interface TemplateOptions {name:string;goalCriteria:string;taskName:string;criteria:string;minutes:number;frequency:Plan['frequency'];timesPerWeek?:number;weekdays:number[]}
 export async function useTemplate(templateId:string,startDate:string,endDate:string,stars:number,custom?:TemplateOptions){requireParent();
  const source=templates.find(t=>t.id===templateId);if(!source)throw Error('找不到模板');
  const t={...source,...custom};
  const goal:Goal=goalSchema.parse({id:uid(),name:t.name,category:source.category,criteria:t.goalCriteria,description:'',assetId:'A'+source.asset,status:'active',version:1,createdAt:Date.now()});
- const plan:Plan=planSchema.parse({id:uid(),goalId:goal.id,name:t.taskName.slice(0,38)+'计划',taskName:t.taskName,category:source.category,criteria:t.criteria,frequency:custom?.frequency??'daily',weekdays:custom?.weekdays??[],startDate,endDate,minutes:t.minutes,stars,assetId:'M'+source.asset,status:'active',version:1,createdAt:Date.now(),templateId});
+ const plan:Plan=planSchema.parse({id:uid(),goalId:goal.id,name:t.taskName.slice(0,38)+'计划',taskName:t.taskName,category:source.category,criteria:t.criteria,frequency:custom?.frequency??'daily',timesPerWeek:custom?.timesPerWeek,weekdays:custom?.weekdays??[],startDate,endDate,minutes:t.minutes,stars,assetId:'M'+source.asset,status:'active',version:1,createdAt:Date.now(),templateId});
  return db.transaction('rw',db.goals,db.plans,db.tasks,async()=>{await db.goals.add(goal);await db.plans.add(plan);return generateWindow(day());});
 }

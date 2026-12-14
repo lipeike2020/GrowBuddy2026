@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { liveQuery } from 'dexie';
-import { db, type Task } from './data';
+import { weeklyProgress, db, type Task } from './data';
 import { addDays, effectiveSchedule, occursOn, type Goal, type Plan } from './progression-model';
 
 const props=defineProps<{today:string;planId?:string}>();
@@ -19,7 +19,11 @@ const grouped=computed(()=>goals.value.map(goal=>({goal,items:plans.value.filter
 const orphanPlans=computed(()=>plans.value.filter(p=>!goals.value.some(g=>g.id===p.goalId)));
 function statusOrder(status:string){return status==='active'?0:status==='paused'?1:2;}
 function statusLabel(status:string){return status==='active'?'进行中':status==='paused'?'已暂停':'已完成';}
-function scheduleLabel(plan:Plan){return plan.frequency==='daily'?'每天':plan.frequency==='once'?'一次安排':'每周 '+plan.weekdays.map(d=>['周日','周一','周二','周三','周四','周五','周六'][d]).join('、');}
+function scheduleLabel(plan:Plan){
+ const p=weeklyProgress(plan,tasks.value,props.today);
+ if(p.active)return '本周 '+p.count+' / '+p.target+' 次 · 自由安排';
+ if(plan.frequency==='weeklyCount')return '每周 '+(plan.timesPerWeek??3)+' 次';
+ return plan.frequency==='daily'?'每天':plan.frequency==='once'?'一次安排':'每周 '+plan.weekdays.map(d=>['周日','周一','周二','周三','周四','周五','周六'][d]).join('、');}
 function todayTask(plan:Plan){return tasks.value.find(t=>t.planId===plan.id&&t.date===props.today&&['todo','started'].includes(t.status));}
 function toggle(id:string){expanded.value=expanded.value.includes(id)?expanded.value.filter(v=>v!==id):[...expanded.value,id];}
 const week=computed(()=>{const date=new Date(props.today+'T00:00:00Z');const monday=addDays(props.today,-((date.getUTCDay()+6)%7));return Array.from({length:7},(_,i)=>addDays(monday,i));});
@@ -27,6 +31,10 @@ function dayInfo(plan:Plan,date:string){
  const task=tasks.value.find(t=>t.planId===plan.id&&(t.occurrenceDate??t.date)===date);
  if(task?.status==='done')return {label:'已完成',tone:'done'};
  if(task?.status==='partial')return {label:'做了一部分',tone:'partial'};
+ const rule=effectiveSchedule(plan,date);
+ if(rule.frequency==='weeklyCount'&&date>=rule.startDate&&date<=rule.endDate&&plan.status==='active'&&task?.status!=='paused'){
+  return task&&['todo','started'].includes(task.status)&&date===props.today?{label:'今天选了',tone:'today'}:{label:'自由安排',tone:'rest'};
+ }
  if(task?.scheduleExcluded)return {label:'已调整',tone:'rest'};
  if(task?.status==='paused'||plan.status==='paused')return {label:'已暂停',tone:'paused'};
  if(task?.status==='ended')return {label:'已结束',tone:'rest'};
@@ -51,7 +59,7 @@ const planned=computed(()=>tasks.value.filter(t=>t.planId===selected.value?.id&&
    <button class="quiet plan-back" @click="emit('back')">‹ 返回成长计划</button>
    <section class="panel plan-detail-head"><div class="goal-kicker">{{selectedGoal?.name??'我的小计划'}}</div><div class="plan-detail-title"><img :src="planArt(selected)" alt=""><div><h1>{{selected.name}}</h1><span class="plan-status" :class="selected.status">{{statusLabel(selected.status)}}</span></div></div><p>{{selected.criteria}}</p><div class="plan-facts"><span>{{scheduleLabel(selected)}}</span><span>{{selected.minutes}} 分钟</span><span>{{selected.startDate}} 至 {{selected.endDate}}</span></div></section>
    <section class="panel plan-week"><div class="section-heading"><div><h2>这一周怎么做</h2><p class="muted small">{{week[0]}} — {{week[6]}}</p></div><span class="muted small">按当前安排和实际记录显示</span></div><div class="week-grid"><div v-for="(date,i) in week" :key="date" class="week-day" :class="dayInfo(selected,date).tone"><strong>{{['一','二','三','四','五','六','日'][i]}}</strong><span>{{date.slice(5)}}</span><small>{{dayInfo(selected,date).label}}</small></div></div></section>
-   <section class="panel plan-action"><div><h2>今天的一步</h2><p v-if="todayTask(selected)">{{todayTask(selected)?.name}} · {{todayTask(selected)?.minutes}} 分钟</p><p v-else class="muted">{{selected.status==='paused'?'计划暂停中':selected.status==='done'?'这个计划已经完成啦':'今天没有待做的任务，看看这一周的安排吧。'}}</p></div><button v-if="todayTask(selected)" class="primary" @click="emit('open-task',todayTask(selected)!.id)">去今日行动 →</button></section>
+   <section class="panel plan-action"><div><h2>今天的一步</h2><p v-if="todayTask(selected)">{{todayTask(selected)?.name}} · {{todayTask(selected)?.minutes}} 分钟</p><p v-else-if="weeklyProgress(selected,tasks,today).active" class="muted"><a href="#/today">去今日行动查看本周自由安排 →</a></p><p v-else class="muted">{{selected.status==='paused'?'计划暂停中':selected.status==='done'?'这个计划已经完成啦':'今天没有待做的任务，看看这一周的安排吧。'}}</p></div><button v-if="todayTask(selected)" class="primary" @click="emit('open-task',todayTask(selected)!.id)">去今日行动 →</button></section>
    <p class="plan-footnote">已完成 {{completed}} 次<template v-if="planned"> · 已生成 {{planned}} 次安排</template>。完成情况以实际任务记录为准。</p>
   </template>
   <section v-else class="panel empty"><h2>这个计划暂时找不到</h2><button class="primary" @click="emit('back')">回到成长计划</button></section>

@@ -1,14 +1,14 @@
 import { requireParent, lockParent } from './parent-session';
 import Dexie, { type Table } from 'dexie';
 import { z } from 'zod';
-import { dateSchema, goalSchema, planSchema, awardSchema, journeySchema, bindingSchema, settlementSchema, type Goal, type Plan, type Award, type Journey, type Binding, type Settlement } from './progression-model';
+import { addDays, effectiveSchedule, dateSchema, goalSchema, planSchema, awardSchema, journeySchema, bindingSchema, settlementSchema, type Goal, type Plan, type Award, type Journey, type Binding, type Settlement } from './progression-model';
 import { prizeSchema,redemptionSchema,rewardImageSchema,validateImage,type Prize,type Redemption,type RewardImage } from './reward-model';
 import { installWriteGuard,DATA_VERSION,type RuntimeControl } from './runtime-control';
 export const categories=['习惯','兴趣','学习','成长'] as const;
 export const companions=[['tuantuan','团团','红熊猫'],['taotao','桃桃','粉色小狐狸'],['guoguo','果果','花栗鼠'],['zhizhi','智智','猫头鹰'],['zhuangzhuang','壮壮','棕熊'],['tiaotiao','跳跳','垂耳兔']];
 export const companionImage=(id:string,stage=1)=>stage>1?`./assets/${id}-s${stage}.webp`:`./assets/0${companions.findIndex(c=>c[0]===id)+1}-${id}.webp`;
 export const day=(at=Date.now())=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit'}).format(at);
-export const taskSchema=z.object({id:z.string(),name:z.string().trim().min(1).max(40),category:z.enum(categories),date:dateSchema,criteria:z.string().trim().min(1).max(200),minutes:z.number().int().min(1).max(60),stars:z.number().int().min(0).max(99),locked:z.number().int().min(0).max(99).optional(),status:z.enum(['todo','started','done','partial','paused','ended']),createdAt:z.number(),resultAt:z.number().optional(),note:z.string().max(500).optional(),mood:z.string().optional(),planId:z.string().optional(),occurrenceDate:dateSchema.optional(),planVersion:z.number().int().optional(),rewardOverride:z.boolean().optional(),pauseSource:z.enum(['plan','user']).optional(),scheduleExcluded:z.boolean().optional(),support:z.enum(['unrecorded','independent','reminded','together','excluded']).optional(),supportUpdatedAt:z.number().int().nonnegative().optional()});
+export const taskSchema=z.object({id:z.string(),name:z.string().trim().min(1).max(40),category:z.enum(categories),date:dateSchema,criteria:z.string().trim().min(1).max(200),minutes:z.number().int().min(1).max(60),stars:z.number().int().min(0).max(99),locked:z.number().int().min(0).max(99).optional(),status:z.enum(['todo','started','done','partial','paused','ended']),createdAt:z.number(),resultAt:z.number().optional(),note:z.string().max(500).optional(),mood:z.string().optional(),flexible:z.boolean().optional(),planId:z.string().optional(),occurrenceDate:dateSchema.optional(),planVersion:z.number().int().optional(),rewardOverride:z.boolean().optional(),pauseSource:z.enum(['plan','user']).optional(),scheduleExcluded:z.boolean().optional(),support:z.enum(['unrecorded','independent','reminded','together','excluded']).optional(),supportUpdatedAt:z.number().int().nonnegative().optional()});
 export type Task=z.infer<typeof taskSchema>;
 const profileSchema=z.object({id:z.literal('student'),nickname:z.string().trim().min(1).max(20),grade:z.enum(['一年级','二年级','三年级']),companion:z.enum(['tuantuan','taotao','guoguo','zhizhi','zhuangzhuang','tiaotiao']),reduceMotion:z.boolean(),parentPin:z.object({salt:z.string().regex(/^[a-f0-9]{32}$/),hash:z.string().regex(/^[a-f0-9]{64}$/)}).optional(),parentFailures:z.number().int().min(0).max(4).optional(),parentRetryAt:z.number().int().nonnegative().optional()});
 export type Profile=z.infer<typeof profileSchema>;
@@ -40,11 +40,29 @@ export class ForestDB extends Dexie {
 export const db=new ForestDB();
 import { uid } from './id';
 export { uid } from './id';
-export async function saveTask(input:Task){requireParent();const task=taskSchema.parse(input);await db.transaction('rw',db.tasks,async()=>{const old=await db.tasks.get(task.id);if(old&&['done','partial','ended'].includes(old.status))throw Error('这项任务已经记录结果。');if(old){task.status=old.status;task.planId=old.planId;task.occurrenceDate=old.occurrenceDate;task.pauseSource=old.pauseSource;}if(old?.locked!==undefined)task.locked=old.locked;if(old?.planId&&old.stars!==task.stars)task.rewardOverride=true;await db.tasks.put(task);});}
+export async function saveTask(input:Task){requireParent();const task=taskSchema.parse(input);await db.transaction('rw',db.tasks,async()=>{const old=await db.tasks.get(task.id);if(old&&['done','partial','ended'].includes(old.status))throw Error('这项任务已经记录结果。');if(old?.flexible&&task.date!==old.date)throw Error('弹性安排由孩子当天选择');if(old){task.flexible=old.flexible;task.status=old.status;task.planId=old.planId;task.occurrenceDate=old.occurrenceDate;task.pauseSource=old.pauseSource;}if(old?.locked!==undefined)task.locked=old.locked;if(old?.planId&&old.stars!==task.stars)task.rewardOverride=true;await db.tasks.put(task);});}
+export function weeklyProgress(plan:Plan,tasks:Task[],today:string){
+ const rule=effectiveSchedule(plan,today);
+ const monday=addDays(today,-((new Date(today+'T00:00:00Z').getUTCDay()+6)%7));
+ const dates=Array.from({length:7},(_,i)=>addDays(monday,i)).filter(d=>d>=rule.startDate&&d<=rule.endDate);
+ const target=Math.min(rule.timesPerWeek??3,dates.length);
+ const entries=tasks.filter(t=>t.planId===plan.id);
+ const completed=new Set(entries.filter(t=>t.flexible&&t.status==='done'&&t.resultAt!==undefined).map(t=>day(t.resultAt)).filter(d=>dates.includes(d)));
+ const current=entries.find(t=>t.occurrenceDate===today&&!t.scheduleExcluded);
+ return {rule,target,count:completed.size,current,active:rule.frequency==='weeklyCount'&&dates.includes(today)&&plan.status==='active'};
+}
 export async function completeTask(id:string,result:'done'|'partial',note='',mood=''){
- await db.transaction('rw',[db.tasks,db.ledger,db.sessions,db.profiles,db.journeys,db.bindings],async()=>{const task=await db.tasks.get(id);if(!task)throw Error('找不到这项任务');if(['done','partial'].includes(task.status))return;if(!['todo','started'].includes(task.status))throw Error('请先恢复这项安排，再记录结果');
+ return db.transaction('rw',[db.plans,db.tasks,db.ledger,db.sessions,db.profiles,db.journeys,db.bindings],async()=>{const task=await db.tasks.get(id);if(!task)throw Error('找不到这项任务');if(['done','partial'].includes(task.status))return;if(!['todo','started'].includes(task.status))throw Error('请先恢复这项安排，再记录结果');
  const active=await db.sessions.where('taskId').equals(id).filter(s=>s.status!=='ended').toArray();if(active.some(s=>s.status==='running'))throw Error('请先暂停专注，再保存结果。');
  const at=Date.now(),stars=task.locked??task.stars;
+ let achieved=false;
+ if(task.flexible&&result==='done'){
+  const plan=await db.plans.get(task.planId!);
+  if(!plan||task.date!==day(at))throw Error('日期已变化，请记录部分进度后重新选择今天的安排。');
+  const progress=weeklyProgress(plan,await db.tasks.where('planId').equals(plan.id).toArray(),day(at));
+  if(!progress.active||progress.count>=progress.target)throw Error('本周安排已变化，请查看最新计划。');
+  achieved=progress.count+1===progress.target;
+ }
  await db.tasks.update(id,{status:result,locked:stars,resultAt:at,note,mood});
  for(const s of active)await db.sessions.update(s.id,{status:'ended',endedAt:at});
  if(result==='done'){
@@ -57,10 +75,11 @@ export async function completeTask(id:string,result:'done'|'partial',note='',moo
    await db.bindings.add({date:day(at),journeyId:journey.id});
   }
  }
+ return achieved;
  });
 }
 export async function saveOrder(ids:string[],revision:number){requireParent();await db.transaction('rw',db.orders,db.tasks,async()=>{const old=await db.orders.get(day());if((old?.revision??0)!==revision)throw Error('顺序已在另一页修改，请重新调整。');const actual=await db.tasks.where('date').equals(day()).filter(t=>['todo','started'].includes(t.status)).primaryKeys();if(ids.length!==actual.length||new Set(ids).size!==ids.length||actual.some(id=>!ids.includes(id)))throw Error('任务清单已变化，请重新调整。');await db.orders.put({date:day(),ids,revision:revision+1});});}
-export async function moveToday(id:string){requireParent();await db.transaction('rw',db.tasks,db.sessions,db.plans,db.goals,async()=>{const t=await db.tasks.get(id);if(!t||!['todo','started','paused'].includes(t.status))throw Error('任务已结束');if(t.planId&&t.status==='paused'){const p=await db.plans.get(t.planId),g=p?await db.goals.get(p.goalId):undefined;if(p?.status!=='active'||g?.status!=='active')throw Error('请先恢复所属目标与计划');}if(await db.sessions.where('taskId').equals(id).filter(s=>s.status==='running').count())throw Error('请先暂停该任务的专注');await db.tasks.update(id,{date:day(),status:t.locked===undefined?'todo':'started',pauseSource:undefined});});}
+export async function moveToday(id:string){requireParent();await db.transaction('rw',db.tasks,db.sessions,db.plans,db.goals,async()=>{const t=await db.tasks.get(id);if(!t||!['todo','started','paused'].includes(t.status))throw Error('任务已结束');if(t.flexible)throw Error('请在本周自由安排中选择');if(t.planId&&t.status==='paused'){const p=await db.plans.get(t.planId),g=p?await db.goals.get(p.goalId):undefined;if(p?.status!=='active'||g?.status!=='active')throw Error('请先恢复所属目标与计划');}if(await db.sessions.where('taskId').equals(id).filter(s=>s.status==='running').count())throw Error('请先暂停该任务的专注');await db.tasks.update(id,{date:day(),status:t.locked===undefined?'todo':'started',pauseSource:undefined});});}
 const progressionBackup={goals:z.array(goalSchema),plans:z.array(planSchema),awards:z.array(awardSchema),journeys:z.array(journeySchema),bindings:z.array(bindingSchema),settlements:z.array(settlementSchema)};
 const legacyBackupSchema=z.object({schemaVersion:z.literal(1),appVersion:z.string(),exportedAt:z.number(),profiles:z.array(profileSchema).max(1),tasks:z.array(taskSchema),sessions:z.array(sessionSchema),segments:z.array(segmentSchema),ledger:z.array(legacyLedgerSchema),orders:z.array(orderSchema)});
 const version2Backup=legacyBackupSchema.extend({schemaVersion:z.literal(2),...progressionBackup});

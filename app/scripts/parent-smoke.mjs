@@ -39,6 +39,22 @@ try {
  await page.getByLabel('6位数字口令',{exact:true}).fill('111111');await page.getByRole('button',{name:'进入家长管理',exact:true}).click();await expect(page.getByRole('alert')).toContainText('口令不正确');
  await page.getByLabel('6位数字口令',{exact:true}).fill('246810');await page.getByRole('button',{name:'进入家长管理',exact:true}).click();
  await page.getByRole('link',{name:'管理任务与计划',exact:true}).click();await page.getByRole('button',{name:'创建独立任务',exact:true}).click();
+ if(process.env.WEEKLY_TEST){
+  await page.getByLabel('多久做一次').selectOption({label:'每周几次（自由安排）'});
+  await page.getByLabel('每周次数').selectOption({label:'1 次'});
+  await page.getByLabel('我想做什么',{exact:true}).fill('画一幅画');
+  await page.getByLabel('做到什么就算完成',{exact:true}).fill('画出今天的天空');
+  await page.getByRole('button',{name:'保存安排',exact:true}).click();
+  await page.getByRole('button',{name:'返回孩子界面',exact:true}).click();
+  const click=name=>page.getByRole('button',{name,exact:true}).click({timeout:5000});
+  await click('今天做这个');await click('改天再做');await click('今天做这个');
+  await click('记录完成');await click('记好这次努力');
+  await expect(page.getByText('✓ 本周达成啦')).toBeVisible();
+  await shot('weekly');
+  if(errors.length)throw Error(JSON.stringify(errors));
+  console.log('Weekly flow passed');
+  await browser.close();process.exit(0);
+ }
  await page.getByLabel('我想做什么',{exact:true}).fill('整理书包');await page.getByLabel('做到什么就算完成',{exact:true}).fill('按课表放好课本');await page.getByLabel('完整完成获得星星').fill('5');await page.getByRole('button',{name:'保存安排',exact:true}).click();
  await page.getByRole('button',{name:'家长管理',exact:true}).click();await page.getByRole('link',{name:/礼品与兑换/}).click();await page.getByRole('button',{name:'奖品设置',exact:true}).click();await page.getByRole('button',{name:'添加礼品',exact:true}).click();
  await page.getByLabel('礼品名称').fill('公园野餐');await page.getByLabel('礼品说明').fill('周末一起去公园');await page.getByLabel('需要多少颗星星').fill('3');await page.getByRole('button',{name:'保存礼品',exact:true}).click();

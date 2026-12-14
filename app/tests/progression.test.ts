@@ -1,8 +1,8 @@
 import 'fake-indexeddb/auto';
 import { unlockParentSession } from '../src/parent-session';
 import { beforeEach,afterEach,describe,it,expect,vi } from 'vitest';
-import { db,ForestDB,saveTask,completeTask,moveToday,exportBackup,restoreBackup,validateBackup,day,uid,type Task } from '../src/data';
-import { saveGoal,savePlan,generateTasks,setPlanPaused,setGoalPaused,setTaskPaused,completePlan,completeGoal,selectCompanion,settleDays,useTemplate,addDays,templates } from '../src/progression';
+import { weeklyProgress,db,ForestDB,saveTask,completeTask,moveToday,exportBackup,restoreBackup,validateBackup,day,uid,type Task } from '../src/data';
+import { chooseWeekly,saveGoal,savePlan,generateTasks,setPlanPaused,setGoalPaused,setTaskPaused,completePlan,completeGoal,selectCompanion,settleDays,useTemplate,addDays,templates } from '../src/progression';
 import { type Goal,type Plan } from '../src/progression-model';
 import { startWeek } from '../src/progression';
 import Dexie from 'dexie';
@@ -11,6 +11,29 @@ const plan=(id='p',goalId='g'):Plan=>({id,goalId,name:'每日阅读',taskName:'�
 const task=(id:string):Task=>({id,name:'小事',category:'习惯',criteria:'完成小事',date:day(),stars:0,minutes:5,status:'todo',createdAt:Date.now()});
 beforeEach(async()=>{unlockParentSession();for(const t of db.tables)await t.clear();});
 afterEach(()=>vi.restoreAllMocks());
+it('每周自由选，首尾周缩短、重复提交只发一次星，跨周重新计算',async()=>{
+ const clock=vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-12-13T12:00:00+08:00'));
+ const p:Plan={...plan(),frequency:'weeklyCount',timesPerWeek:3,endDate:'2026-12-15'};
+ await db.goals.add(goal());await savePlan(p,0,day());
+ expect(await db.tasks.count()).toBe(0);
+ expect(weeklyProgress(p,[],day()).target).toBe(1);
+ await chooseWeekly('p');await chooseWeekly('p',true);
+ expect(await db.tasks.count()).toBe(0);
+ const [id,duplicate]=await Promise.all([chooseWeekly('p'),chooseWeekly('p')]);
+ expect(id).toBe(duplicate);
+ await Promise.all([completeTask(id!,'done'),completeTask(id!,'done')]);
+ expect((await db.ledger.toArray()).map(l=>l.delta)).toEqual([3]);
+ await expect(chooseWeekly('p')).rejects.toThrow();
+ clock.mockReturnValue(Date.parse('2026-12-13T16:00:00Z'));
+ expect(weeklyProgress(p,await db.tasks.toArray(),day())).toMatchObject({count:0,target:2});
+ await completeTask((await chooseWeekly('p'))!,'partial');
+ expect(weeklyProgress(p,await db.tasks.toArray(),day()).count).toBe(0);
+ expect(await db.ledger.count()).toBe(1);
+ const backup=validateBackup(await exportBackup());
+ expect(backup.tasks.filter(t=>t.flexible)).toHaveLength(2);
+ await restoreBackup(backup);
+ expect((await db.plans.get('p'))?.scheduleHistory?.[0]?.timesPerWeek).toBe(3);
+});
 it('首次组合方案原子生成并拒绝重复安排',async()=>{
  await startWeek(['bag-v1','reading-v1']);
  await expect(startWeek(['bag-v1'])).rejects.toThrow('已有安排');
