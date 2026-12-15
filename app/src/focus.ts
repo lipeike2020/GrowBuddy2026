@@ -1,14 +1,20 @@
 import { registerUpdateGuard } from './update-safety';
 import { reactive } from 'vue';
-import { db, day, uid, type Session } from './data';
+import { db, day, uid, resolveTask, explorationInfo, type Task, type Session } from './data';
 const owner=uid();
 export const focus=reactive({session:null as Session|null,error:''});
 let lastMono=0,lastWall=0,pending=0,segmentId='',busy=false;
 registerUpdateGuard(()=>busy||pending>0||focus.session?.status==='running'||!!focus.error);
 let pendingSlices:{date:string;ms:number}[]=[];
 export function elapsedDelta(mono:number,wall:number){return mono<0||mono>5500||Math.abs(mono-wall)>2000?0:mono;}
-export async function startFocus(taskId:string,mode:'countdown'|'up'){
- await db.transaction('rw',[db.tasks,db.sessions],async()=>{if(await db.sessions.filter(s=>s.status!=='ended').count())throw Error('还有一段专注，请先继续或结束它。');const t=await db.tasks.get(taskId);if(!t||!['todo','started'].includes(t.status))throw Error('这项任务已经结束。');await db.tasks.update(taskId,{status:'started',locked:t.locked??t.stars});const s:Session={id:uid(),taskId,status:'running',mode,targetMs:mode==='countdown'?t.minutes*60000:3600000,effectiveMs:0,owner,generation:1,updatedAt:Date.now(),reason:''};await db.sessions.add(s);focus.session=s;});resetClock();
+export async function startFocus(taskId:string,mode:'countdown'|'up',draft?:Task){
+ await db.transaction('rw',[db.plans,db.tasks,db.sessions],async()=>{if(await db.sessions.filter(s=>s.status!=='ended').count())throw Error('还有一段专注，请先继续或结束它。');const t=await resolveTask(taskId,draft);
+ if(t.timed===false)throw Error('这项任务无需专注计时');
+ if(t.exploration){
+  const plan=await db.plans.get(t.planId!);
+  if(!plan||!explorationInfo(plan,await db.tasks.where('planId').equals(plan.id).toArray(),day()).available)throw Error('探索计划已结束或暂停');
+ }
+ if(!['todo','started'].includes(t.status))throw Error('这项任务已经结束。');await db.tasks.update(taskId,{status:'started',locked:t.locked??t.stars});const s:Session={id:uid(),taskId,status:'running',mode,targetMs:mode==='countdown'?t.minutes*60000:3600000,effectiveMs:0,owner,generation:1,updatedAt:Date.now(),reason:''};await db.sessions.add(s);focus.session=s;});resetClock();
 }
 function resetClock(){lastMono=performance.now();lastWall=Date.now();pending=0;pendingSlices=[];segmentId=uid();}
 export async function hydrateFocus(){if(pending>0||busy)return;const s=await db.sessions.filter(s=>s.status!=='ended').first();focus.session=s??null;if(s?.status==='running'&&s.owner!==owner&&Date.now()-s.updatedAt>12000){await db.transaction('rw',db.sessions,async()=>{const current=await db.sessions.get(s.id);if(current&&current.status==='running'&&Date.now()-current.updatedAt>12000){await db.sessions.update(s.id,{status:'paused',generation:current.generation+1,reason:'上次专注中断，已保留最近保存的时间'});}});focus.session=(await db.sessions.get(s.id))??null;}}

@@ -25,14 +25,15 @@ try {
  await legacyPage.getByRole('button',{name:'返回孩子界面'}).click();
  const record=legacyPage.getByRole('button',{name:'记录完成'});
  await record.click();
- await legacyPage.getByText('做了一部分',{exact:true}).click();
+ await legacyPage.getByRole('button',{name:/我做了一部分/}).click();
  await legacyPage.getByRole('textbox').fill('已整理课本');
  await legacyPage.getByRole('button',{name:'保存进度，稍后继续'}).click();
  await expect(legacyPage.getByText('继续这件小事')).toBeVisible();
  await legacyPage.reload();
  await record.click();
+ await legacyPage.getByRole('button',{name:/我完成啦/}).click();
  await expect(legacyPage.getByRole('textbox')).toHaveValue('已整理课本');
- await legacyPage.getByRole('button',{name:'记好这次努力'}).click();
+ await legacyPage.getByRole('button',{name:'记下这次努力'}).click();
  await expect(legacyPage.getByText(/获得 1 颗星星/)).toBeVisible();
  await legacy.close();
  const context=await browser.newContext(), page=await context.newPage(), requests=[];

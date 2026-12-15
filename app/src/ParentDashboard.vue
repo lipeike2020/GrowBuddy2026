@@ -59,6 +59,7 @@ async function record(task: Task, value: Support) {
    <p class="small muted">自己完成：无需提醒，自己开始并完成。提醒后完成：提醒开始后，主要由孩子完成。一起完成：过程中有较多陪伴或帮助。亲子活动可选“不适用”。</p></details>
    <article v-for="task in records" :key="task.id" class="support-record">
     <h3>{{ task.name }}</h3><p class="small muted">{{ day(task.resultAt) }} · {{ task.status === 'done' ? '完整完成' : '做了一部分（不计入上方统计）' }}</p>
+    <small v-if="task.mood">{{({happy:'😄 开心',calm:'😊 平静',tired:'😮‍💨 有点累',sad:'😢 难过'} as Record<string,string>)[task.mood]}}</small><p v-if="task.note" class="criteria" style="overflow-wrap:anywhere;white-space:pre-wrap">{{task.note}}</p>
     <div class="support-options" :aria-label="task.name+'的陪伴情况'"><button v-for="(label, value) in supportLabels" :key="value" :class="(task.support ?? 'unrecorded') === value ? 'primary' : 'secondary'" :aria-pressed="(task.support ?? 'unrecorded') === value" :disabled="busy || task.status === 'partial' && ['independent','reminded'].includes(value)" @click="record(task,value)">{{ label }}</button></div>
    </article>
    <p v-if="!records.length" class="muted">这周还没有完成记录。完成一件小事后，可以在这里留下观察。</p>

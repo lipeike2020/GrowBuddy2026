@@ -6,6 +6,64 @@ import { chooseWeekly,saveGoal,savePlan,generateTasks,setPlanPaused,setGoalPause
 import { type Goal,type Plan } from '../src/progression-model';
 import { startWeek } from '../src/progression';
 import Dexie from 'dexie';
+
+import {explorationDraft,explorationInfo,growthCount} from '../src/data';
+import {startFocus,finishFocus} from '../src/focus';
+
+async function explore(repeatable=true,timed=false){
+ const p:Plan={...plan(),frequency:'explore',repeatable,timed};
+ await db.goals.add(goal());await savePlan(p,0,day());
+ expect(await db.tasks.count()).toBe(0);
+ const info=async()=>explorationInfo((await db.plans.get('p'))!,await db.tasks.toArray(),day());
+ const draft=async()=>explorationDraft(await info(),day());
+ return {info,draft};
+}
+const record=(t:Task,result:'done'|'partial'='done')=>completeTask(t.id,result,'发现','happy',t);
+it('自由探索允许多次，跨日重置奖励，恢复后同日不重复发星',async()=>{
+ const now=Date.now(),clock=vi.spyOn(Date,'now').mockReturnValue(now);
+ const {info,draft}=await explore();
+ const a=await draft(),b=await draft();
+ await expect(startFocus(a.id,'up',a)).rejects.toThrow('无需专注');
+ expect(await db.tasks.count()).toBe(0);
+ await Promise.all([record(a),record(b),record(a)]);
+ expect(await info()).toMatchObject({count:2,days:1,total:3,paid:true});
+ expect(growthCount(await db.tasks.toArray(),day())).toBe(1);
+ await restoreBackup(validateBackup(await exportBackup()));
+ await record(await draft());
+ expect((await info()).total).toBe(3);
+ clock.mockReturnValue(now+86400000);
+ await record(await draft());
+ expect(await info()).toMatchObject({count:4,days:2,total:6});
+});
+it('仅一次探索允许部分记录，完整完成后停止展示',async()=>{
+ const {draft,info}=await explore(false);
+ await record(await draft(),'partial');
+ expect(await info()).toMatchObject({count:0,available:true,total:0});
+ const a=await draft(),b=await draft();
+ await record(a);await expect(record(b)).rejects.toThrow();
+ expect(await info()).toMatchObject({available:false,count:1});
+});
+it('计时探索可继续，暂停、到期后禁止记录，延长后保留历史',async()=>{
+ const now=Date.now(),clock=vi.spyOn(Date,'now').mockReturnValue(now);
+ const {draft,info}=await explore(true,true);
+ const a=await draft();await startFocus(a.id,'up',a);await finishFocus();
+ expect((await draft()).id).toBe(a.id);await record(a);
+ await setGoalPaused('g',true);expect((await info()).available).toBe(false);
+ await setGoalPaused('g',false);
+ clock.mockReturnValue(now+11*86400000);
+ expect((await info()).available).toBe(false);await expect(record(await draft())).rejects.toThrow();
+ const p=(await db.plans.get('p'))!;
+ unlockParentSession();await savePlan({...p,endDate:addDays(day(),1)},p.version,day());
+ expect(await info()).toMatchObject({available:true,count:1});
+});
+it('无需专注的固定任务直接完成，老计划默认可计时',async()=>{
+ await db.goals.add(goal());await savePlan({...plan(),timed:false},0,day());
+ const t=(await db.tasks.toArray())[0]!;
+ expect(t.timed).toBe(false);await expect(startFocus(t.id,'up')).rejects.toThrow('无需专注');
+ await completeTask(t.id,'done');expect(await db.sessions.count()).toBe(0);
+ expect((await db.ledger.toArray())[0]!.delta).toBe(3);
+});
+
 const goal=(id='g'):Goal=>({id,name:'读懂故事',category:'学习',criteria:'分享故事情节',description:'',assetId:'A11',status:'active',version:1,createdAt:Date.now()});
 const plan=(id='p',goalId='g'):Plan=>({id,goalId,name:'每日阅读',taskName:'阅读一段',category:'学习',criteria:'说说喜欢的情节',frequency:'daily',weekdays:[],startDate:day(),endDate:addDays(day(),10),minutes:15,stars:3,assetId:'M11',status:'active',version:1,createdAt:Date.now()});
 const task=(id:string):Task=>({id,name:'小事',category:'习惯',criteria:'完成小事',date:day(),stars:0,minutes:5,status:'todo',createdAt:Date.now()});

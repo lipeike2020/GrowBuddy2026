@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { liveQuery } from 'dexie';
-import { weeklyProgress, db, type Task } from './data';
+import { day, explorationInfo, weeklyProgress, db, type Task } from './data';
 import { addDays, effectiveSchedule, occursOn, type Goal, type Plan } from './progression-model';
 
 const props=defineProps<{today:string;planId?:string}>();
@@ -14,6 +14,14 @@ const subscription=liveQuery(async()=>({goals:await db.goals.toArray(),plans:awa
 import { onUnmounted } from 'vue';
 onUnmounted(()=>subscription.unsubscribe());
 const selected=computed(()=>plans.value.find(p=>p.id===props.planId));
+const exploration=computed(()=>selected.value&&effectiveSchedule(selected.value,props.today).frequency==='explore'?explorationInfo(selected.value,tasks.value,props.today):undefined);
+function planStatus(p:Plan){
+ if(p.status==='active'&&effectiveSchedule(p,props.today).frequency==='explore'){
+  const e=explorationInfo(p,tasks.value,props.today);
+  return e.expired?'已到期':e.fulfilled?'已探索':e.available?'进行中':'未开始';
+ }
+ return statusLabel(p.status);
+}
 const selectedGoal=computed(()=>goals.value.find(g=>g.id===selected.value?.goalId));
 const grouped=computed(()=>goals.value.map(goal=>({goal,items:plans.value.filter(p=>p.goalId===goal.id).sort((a,b)=>statusOrder(a.status)-statusOrder(b.status)||a.createdAt-b.createdAt)})).sort((a,b)=>statusOrder(a.goal.status)-statusOrder(b.goal.status)||a.goal.createdAt-b.goal.createdAt));
 const orphanPlans=computed(()=>plans.value.filter(p=>!goals.value.some(g=>g.id===p.goalId)));
@@ -21,6 +29,7 @@ function statusOrder(status:string){return status==='active'?0:status==='paused'
 function statusLabel(status:string){return status==='active'?'进行中':status==='paused'?'已暂停':'已完成';}
 function scheduleLabel(plan:Plan){
  const p=weeklyProgress(plan,tasks.value,props.today);
+ if(p.rule.frequency==='explore')return p.rule.repeatable===false?'自由探索 · 仅一次':'自由探索 · 可重复';
  if(p.active)return '本周 '+p.count+' / '+p.target+' 次 · 自由安排';
  if(plan.frequency==='weeklyCount')return '每周 '+(plan.timesPerWeek??3)+' 次';
  return plan.frequency==='daily'?'每天':plan.frequency==='once'?'一次安排':'每周 '+plan.weekdays.map(d=>['周日','周一','周二','周三','周四','周五','周六'][d]).join('、');}
@@ -52,15 +61,20 @@ const planned=computed(()=>tasks.value.filter(t=>t.planId===selected.value?.id&&
   <template v-if="!planId">
    <section class="page-heading plans-heading"><div><div class="eyebrow">看见想去的地方，也看见今天的一步</div><h1>成长计划</h1><p>我的目标和小计划</p></div><img src="./assets/03-guoguo.webp" alt="" class="plans-mascot"></section>
    <section v-if="!grouped.length&&!orphanPlans.length" class="panel empty"><img src="./assets/empty-records.webp" alt="" class="empty-art"><h2>我的成长计划还在准备中</h2><p>和家长聊聊想学会的一件事，再把它变成每天能做的小行动。</p><a href="#/parent">请家长一起安排</a></section>
-   <section v-for="{goal,items} in grouped" :key="goal.id" class="panel goal-card"><div class="goal-top"><img :src="goalArt(goal)" alt="" class="goal-art"><div><span class="goal-kicker">我的目标</span><h2>{{goal.name}}</h2><span class="plan-status" :class="goal.status">{{statusLabel(goal.status)}}</span></div></div><p class="goal-criteria">{{goal.criteria}}</p><p v-if="goal.description" class="muted small">{{goal.description}}</p><div v-if="items.length" class="goal-plans"><div class="section-heading"><h3>关联的小计划</h3><span>{{items.length}} 个</span></div><button v-for="plan in (expanded.includes(goal.id)?items:items.slice(0,1))" :key="plan.id" class="plan-preview" @click="emit('open-plan',plan.id)"><span class="plan-preview-main"><strong>{{plan.name}}</strong><small>{{scheduleLabel(plan)}} · {{plan.minutes}} 分钟</small></span><span class="plan-status" :class="plan.status">{{statusLabel(plan.status)}}</span><span aria-hidden="true">›</span></button><button v-if="items.length>1" class="quiet plan-more" @click="toggle(goal.id)">{{expanded.includes(goal.id)?'收起小计划':'还有 '+(items.length-1)+' 个小计划，展开看看'}}</button></div><p v-else class="muted plan-empty">还没有关联的小计划，和家长一起商量第一步吧。</p></section>
-   <section v-if="orphanPlans.length" class="panel goal-card"><h2>其他小计划</h2><button v-for="plan in orphanPlans" :key="plan.id" class="plan-preview" @click="emit('open-plan',plan.id)"><strong>{{plan.name}}</strong><span class="plan-status" :class="plan.status">{{statusLabel(plan.status)}}</span><span aria-hidden="true">›</span></button></section>
+   <section v-for="{goal,items} in grouped" :key="goal.id" class="panel goal-card"><div class="goal-top"><img :src="goalArt(goal)" alt="" class="goal-art"><div><span class="goal-kicker">我的目标</span><h2>{{goal.name}}</h2><span class="plan-status" :class="goal.status">{{statusLabel(goal.status)}}</span></div></div><p class="goal-criteria">{{goal.criteria}}</p><p v-if="goal.description" class="muted small">{{goal.description}}</p><div v-if="items.length" class="goal-plans"><div class="section-heading"><h3>关联的小计划</h3><span>{{items.length}} 个</span></div><button v-for="plan in (expanded.includes(goal.id)?items:items.slice(0,1))" :key="plan.id" class="plan-preview" @click="emit('open-plan',plan.id)"><span class="plan-preview-main"><strong>{{plan.name}}</strong><small>{{scheduleLabel(plan)}} · {{plan.timed===false?'直接记录':plan.minutes+' 分钟'}}</small></span><span class="plan-status" :class="plan.status">{{planStatus(plan)}}</span><span aria-hidden="true">›</span></button><button v-if="items.length>1" class="quiet plan-more" @click="toggle(goal.id)">{{expanded.includes(goal.id)?'收起小计划':'还有 '+(items.length-1)+' 个小计划，展开看看'}}</button></div><p v-else class="muted plan-empty">还没有关联的小计划，和家长一起商量第一步吧。</p></section>
+   <section v-if="orphanPlans.length" class="panel goal-card"><h2>其他小计划</h2><button v-for="plan in orphanPlans" :key="plan.id" class="plan-preview" @click="emit('open-plan',plan.id)"><strong>{{plan.name}}</strong><span class="plan-status" :class="plan.status">{{planStatus(plan)}}</span><span aria-hidden="true">›</span></button></section>
   </template>
   <template v-else-if="selected">
    <button class="quiet plan-back" @click="emit('back')">‹ 返回成长计划</button>
-   <section class="panel plan-detail-head"><div class="goal-kicker">{{selectedGoal?.name??'我的小计划'}}</div><div class="plan-detail-title"><img :src="planArt(selected)" alt=""><div><h1>{{selected.name}}</h1><span class="plan-status" :class="selected.status">{{statusLabel(selected.status)}}</span></div></div><p>{{selected.criteria}}</p><div class="plan-facts"><span>{{scheduleLabel(selected)}}</span><span>{{selected.minutes}} 分钟</span><span>{{selected.startDate}} 至 {{selected.endDate}}</span></div></section>
-   <section class="panel plan-week"><div class="section-heading"><div><h2>这一周怎么做</h2><p class="muted small">{{week[0]}} — {{week[6]}}</p></div><span class="muted small">按当前安排和实际记录显示</span></div><div class="week-grid"><div v-for="(date,i) in week" :key="date" class="week-day" :class="dayInfo(selected,date).tone"><strong>{{['一','二','三','四','五','六','日'][i]}}</strong><span>{{date.slice(5)}}</span><small>{{dayInfo(selected,date).label}}</small></div></div></section>
-   <section class="panel plan-action"><div><h2>今天的一步</h2><p v-if="todayTask(selected)">{{todayTask(selected)?.name}} · {{todayTask(selected)?.minutes}} 分钟</p><p v-else-if="weeklyProgress(selected,tasks,today).active" class="muted"><a href="#/today">去今日行动查看本周自由安排 →</a></p><p v-else class="muted">{{selected.status==='paused'?'计划暂停中':selected.status==='done'?'这个计划已经完成啦':'今天没有待做的任务，看看这一周的安排吧。'}}</p></div><button v-if="todayTask(selected)" class="primary" @click="emit('open-task',todayTask(selected)!.id)">去今日行动 →</button></section>
-   <p class="plan-footnote">已完成 {{completed}} 次<template v-if="planned"> · 已生成 {{planned}} 次安排</template>。完成情况以实际任务记录为准。</p>
+   <section class="panel plan-detail-head"><div class="goal-kicker">{{selectedGoal?.name??'我的小计划'}}</div><div class="plan-detail-title"><img :src="planArt(selected)" alt=""><div><h1>{{selected.name}}</h1><span class="plan-status" :class="selected.status">{{planStatus(selected)}}</span></div></div><p>{{selected.criteria}}</p><div class="plan-facts"><span>{{scheduleLabel(selected)}}</span><span>{{selected.timed===false?'直接记录':selected.minutes+' 分钟'}}</span><span>{{selected.startDate}} 至 {{selected.endDate}}</span></div></section>
+   <section v-if="exploration" class="panel">
+    <h2>我的探索足迹</h2><p>已探索 {{exploration.count}} 次 · {{exploration.days}} 天</p>
+    <a v-if="exploration.available" href="#/today">去今日行动选择自由探索 →</a>
+    <p v-for="t in exploration.history" :key="t.id">{{day(t.resultAt)}} · {{t.status==='done'?'完成探索':'做了一部分'}} {{t.note}}</p>
+   </section>
+   <section v-else class="panel plan-week"><div class="section-heading"><div><h2>这一周怎么做</h2><p class="muted small">{{week[0]}} — {{week[6]}}</p></div><span class="muted small">按当前安排和实际记录显示</span></div><div class="week-grid"><div v-for="(date,i) in week" :key="date" class="week-day" :class="dayInfo(selected,date).tone"><strong>{{['一','二','三','四','五','六','日'][i]}}</strong><span>{{date.slice(5)}}</span><small>{{dayInfo(selected,date).label}}</small></div></div></section>
+   <section v-if="!exploration" class="panel plan-action"><div><h2>今天的一步</h2><p v-if="todayTask(selected)">{{todayTask(selected)?.name}} · {{todayTask(selected)?.timed===false?'直接记录':todayTask(selected)?.minutes+' 分钟'}}</p><p v-else-if="weeklyProgress(selected,tasks,today).active" class="muted"><a href="#/today">去今日行动查看本周自由安排 →</a></p><p v-else class="muted">{{selected.status==='paused'?'计划暂停中':selected.status==='done'?'这个计划已经完成啦':'今天没有待做的任务，看看这一周的安排吧。'}}</p></div><button v-if="todayTask(selected)" class="primary" @click="emit('open-task',todayTask(selected)!.id)">去今日行动 →</button></section>
+   <p v-if="!exploration" class="plan-footnote">已完成 {{completed}} 次<template v-if="planned"> · 已生成 {{planned}} 次安排</template>。完成情况以实际任务记录为准。</p>
   </template>
   <section v-else class="panel empty"><h2>这个计划暂时找不到</h2><button class="primary" @click="emit('back')">回到成长计划</button></section>
  </main>

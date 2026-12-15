@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Reflection from './Reflection.vue';
 import { defineAsyncComponent, ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { liveQuery } from 'dexie';
@@ -14,7 +15,7 @@ import OfflineStatus from './OfflineStatus.vue';
 import { registerUpdateGuard } from './update-safety';
 const GrowthProgress = defineAsyncComponent(() => import('./GrowthProgress.vue'));
 const ChildPlans = defineAsyncComponent(() => import('./ChildPlans.vue'));
-import { weeklyProgress } from './data';
+import { explorationDraft, explorationInfo, weeklyProgress } from './data';
 import type { Plan } from './progression-model';
 import { chooseWeekly, useTemplate, templates, addDays, maintainProgress, setTaskPaused } from './progression';
 const route=useRoute(),router=useRouter();
@@ -30,26 +31,38 @@ try{lastExport.value=localStorage.getItem('forest-last-export')||''}catch{}
 const storageFailed=ref(false);
 function reloadPage(){location.reload()}
 const currentStage=ref(1);
-const modal=ref(''),editing=ref<Task>(),selected=ref<Task>(),filter=ref('全部'),range=ref('周'),offset=ref(0),sortIds=ref<string[]>([]),sortRevision=ref(0),chooseTab=ref('之前的安排'),result=ref<'done'|'partial'>('done'),note=ref(''),mood=ref(''),backup=ref<Backup>(),backedUp=ref(false),confirmedSaved=ref(false),mode=ref<'countdown'|'up'>('countdown');
+const modal=ref(''),editing=ref<Task>(),selected=ref<Task>(),filter=ref('全部'),range=ref('周'),offset=ref(0),sortIds=ref<string[]>([]),sortRevision=ref(0),chooseTab=ref('之前的安排'),backup=ref<Backup>(),backedUp=ref(false),confirmedSaved=ref(false),mode=ref<'countdown'|'up'>('countdown');
 const removeUpdateGuard=registerUpdateGuard(()=>busy.value||!!modal.value);onUnmounted(removeUpdateGuard);
 watch(()=>parentSession.unlocked,value=>{if(!value)modal.value='';else if(['parent','explore','settings'].includes(requestedPage.value))go('parent');});
 watch(()=>profile.value?.parentPin?.hash,(value,old)=>{if(value!==old)lockParent();});
-const form=ref({name:'',category:'习惯' as Task['category'],date:day(),criteria:'',minutes:15,stars:1});
+const form=ref({timed:true,name:'',category:'习惯' as Task['category'],date:day(),criteria:'',minutes:15,stars:1});
 const iconNames:Record<string,string>={'习惯':'House','兴趣':'Palette','学习':'BookOpen','成长':'Sprout'};
-const plans=ref<Plan[]>([]),weekly=ref(false),times=ref(3),until=ref('');
+const plans=ref<Plan[]>([]),weekly=ref<false|true|"explore">(false),repeatable=ref(true),times=ref(3),until=ref('');
+const expandedExploration=ref(false);
+const discoveries=computed(()=>plans.value.map(p=>explorationInfo(p,tasks.value,today.value)).filter(p=>p.available));
+const discovery=computed(()=>selected.value?.exploration?discoveries.value.find(d=>d.rule.id===selected.value?.planId):undefined);
+function openDiscovery(info:ReturnType<typeof explorationInfo>){
+ selected.value=explorationDraft(info,today.value);
+ modal.value='discovery';
+}
 const options=computed(()=>plans.value.map(p=>weeklyProgress(p,tasks.value,today.value)).filter(p=>p.active));
-const pending=computed(()=>tasks.value.filter(t=>t.date===today.value&&['todo','started'].includes(t.status)).sort((a,b)=>{const ia=order.value.ids.indexOf(a.id),ib=order.value.ids.indexOf(b.id);return (ia<0?9999:ia)-(ib<0?9999:ib)||a.createdAt-b.createdAt;}));
+const pending=computed(()=>tasks.value.filter(t=>!t.exploration&&t.date===today.value&&['todo','started'].includes(t.status)).sort((a,b)=>{const ia=order.value.ids.indexOf(a.id),ib=order.value.ids.indexOf(b.id);return (ia<0?9999:ia)-(ib<0?9999:ib)||a.createdAt-b.createdAt;}));
 const doneToday=computed(()=>tasks.value.filter(t=>t.status==='done'&&t.resultAt&&day(t.resultAt)===today.value));
 const buddy=computed(()=>{
  const recent=tasks.value.filter(t=>t.resultAt&&day(t.resultAt)===today.value).sort((a,b)=>b.resultAt!-a.resultAt!)[0];
  if(focus.session)return ['calm',focus.session.status==='paused'?'休息一下，准备好了再继续。':'我陪你，一次只做一件事。'];
  if(recent?.mood==='sad'||recent?.mood==='tired')return ['calm','辛苦啦，先休息一下，也可以找家人聊聊。'];
  if(recent?.status==='partial')return ['calm','做了一部分，也值得鼓励！'];
+ if(recent?.exploration){
+  const n=tasks.value.filter(t=>t.planId===recent.planId&&t.exploration&&t.status==='done').length;
+  return ['happy',n===1?'第一次探索成功！你发现了什么？':n%5===0?'已经探索了 '+n+' 次，给小探险家鼓掌！':'又有了新发现！说给我听听吧。'];
+ }
+ if(!pending.value.length&&discoveries.value.length)return ['calm','今天想发现什么新鲜事？也可以休息一下。'];
  if(recent?.flexible&&options.value.some(p=>p.rule.id===recent.planId&&p.count>=p.target))return ['happy','本周目标达成啦！给自己一个大大的拥抱！'];
  if(doneToday.value.length)return ['happy',pending.value.length?'又完成了一件！下一件你来选。':'今天辛苦啦，去玩一会儿吧！'];
  return ['calm',pending.value.length?'今天先做哪件事？':'和家人一起选一件小事吧！'];
 });
-const earlier=computed(()=>tasks.value.filter(t=>!t.flexible&&t.date<today.value&&['todo','started'].includes(t.status)));
+const earlier=computed(()=>tasks.value.filter(t=>!t.exploration&&!t.flexible&&t.date<today.value&&['todo','started'].includes(t.status)));
 const todayMinutes=computed(()=>Math.floor(segments.value.filter(s=>s.date===today.value).reduce((a,s)=>a+s.ms,0)/60000));
 const currentTask=computed(()=>tasks.value.find(t=>t.id===focus.session?.taskId));
 const rangeDates=computed(()=>{if(range.value==='全部')return ['0000-01-01','9999-12-31'];const d=new Date(today.value+'T00:00:00Z');if(range.value==='天'){d.setUTCDate(d.getUTCDate()+offset.value);return [d.toISOString().slice(0,10),d.toISOString().slice(0,10)];}if(range.value==='周'){d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7)+offset.value*7);const end=new Date(d);end.setUTCDate(d.getUTCDate()+6);return[d.toISOString().slice(0,10),end.toISOString().slice(0,10)];}d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+offset.value);const end=new Date(d);end.setUTCMonth(d.getUTCMonth()+1);end.setUTCDate(0);return[d.toISOString().slice(0,10),end.toISOString().slice(0,10)];});
@@ -60,33 +73,58 @@ const reportMs=computed(()=>segments.value.filter(s=>inRange(s.date)).reduce((n,
 const reportStars=computed(()=>records.value.filter(t=>t.status==='done').reduce((n,t)=>n+(t.locked??t.stars),0));
 const trend=computed(()=>{const totals=new Map<string,number>();for(const s of segments.value.filter(s=>inRange(s.date)))totals.set(s.date,(totals.get(s.date)??0)+s.ms);return [...totals].sort().map(([date,ms])=>({date,minutes:Math.floor(ms/60000)}));});
 const maxTrend=computed(()=>Math.max(1,...trend.value.map(t=>t.minutes)));
-const chosenTasks=computed(()=>tasks.value.filter(t=>!t.flexible).filter(t=>chooseTab.value==='已暂停'?t.status==='paused':['todo','started'].includes(t.status)&&(chooseTab.value==='之前的安排'?t.date<today.value:t.date>today.value&&t.date<=day(Date.parse(today.value+'T00:00:00+08:00')+7*86400000))));
+const chosenTasks=computed(()=>tasks.value.filter(t=>!t.exploration&&!t.flexible).filter(t=>chooseTab.value==='已暂停'?t.status==='paused':['todo','started'].includes(t.status)&&(chooseTab.value==='之前的安排'?t.date<today.value:t.date>today.value&&t.date<=day(Date.parse(today.value+'T00:00:00+08:00')+7*86400000))));
 const clock=computed(()=>{const s=focus.session;const seconds=Math.max(0,Math.ceil((s?(s.mode==='countdown'?s.targetMs-s.effectiveMs:s.effectiveMs):0)/1000));return `${Math.floor(seconds/60).toString().padStart(2,'0')}:${(seconds%60).toString().padStart(2,'0')}`;});
 function notify(message:string){toast.value=message;setTimeout(()=>toast.value='',4500);}
 async function run(fn:()=>Promise<unknown>){if(busy.value)return;busy.value=true;error.value='';try{await fn();}catch(e){error.value=e instanceof Error?e.message:'还没保存成功，请再试一次。';}finally{busy.value=false;}}
 function go(path:string){modal.value='';error.value='';void router.push('/'+path);}
 function goTodayTask(id:string){void router.push({path:'/today',query:{task:id}});}
 watch([()=>route.query.task,pending],async()=>{if(page.value!=='today'||typeof route.query.task!=='string')return;await nextTick();document.getElementById('task-'+route.query.task)?.scrollIntoView({behavior:'smooth',block:'center'});},{immediate:true});
-function newTask(task?:Task){requireParent();weekly.value=false;times.value=3;until.value=addDays(today.value,27);editing.value=task;form.value=task?{name:task.name,category:task.category,date:task.date,criteria:task.criteria,minutes:task.minutes,stars:task.stars}:{name:'',category:'习惯',date:today.value,criteria:'',minutes:15,stars:1};modal.value='task';}
+function newTask(task?:Task){requireParent();weekly.value=false;repeatable.value=true;times.value=3;until.value=addDays(today.value,27);editing.value=task;form.value=task?{timed:task.timed!==false,name:task.name,category:task.category,date:task.date,criteria:task.criteria,minutes:task.minutes,stars:task.stars}:{name:'',category:'习惯',date:today.value,criteria:'',timed:true,minutes:15,stars:1};modal.value='task';}
 async function submitTask(){await run(async()=>{if(weekly.value&&!editing.value){
  const f=form.value;
- await useTemplate(templates.find(t=>t.category===f.category)!.id,f.date,until.value,f.stars,{name:f.name,goalCriteria:f.criteria,taskName:f.name,criteria:f.criteria,minutes:f.minutes,frequency:'weeklyCount',timesPerWeek:times.value,weekdays:[]});
- modal.value='';notify('已建立目标和每周计划');return;
-}await saveTask({...editing.value,...form.value,id:editing.value?.id??uid(),status:editing.value?.status??'todo',createdAt:editing.value?.createdAt??Date.now()});modal.value='';notify('已经安排到 '+form.value.date);});}
-function checkTask(task:Task){selected.value=task;result.value='done';note.value=task.note??'';mood.value=task.mood??'';modal.value='complete';}
-async function saveProgress(){
+ await useTemplate(templates.find(t=>t.category===f.category)!.id,f.date,until.value,f.stars,{name:f.name,goalCriteria:f.criteria,taskName:f.name,criteria:f.criteria,timed:f.timed,repeatable:repeatable.value,minutes:f.timed?f.minutes:15,frequency:weekly.value==='explore'?'explore':'weeklyCount',timesPerWeek:times.value,weekdays:[]});
+ modal.value='';notify(weekly.value==='explore'?'已建立目标和探索计划':'已建立目标和每周计划');return;
+}await saveTask({...editing.value,...form.value,minutes:form.value.timed?form.value.minutes:15,id:editing.value?.id??uid(),status:editing.value?.status??'todo',createdAt:editing.value?.createdAt??Date.now()});modal.value='';notify('已经安排到 '+form.value.date);});}
+function checkTask(task:Task){selected.value=task;modal.value='complete';}
+async function saveProgress(note:string,mood:string){
  await run(async()=>{
   const id=selected.value!.id;
   if(focus.session?.taskId===id)await pauseFocus('稍后继续');
   await db.transaction('rw',db.tasks,async()=>{
    const t=await db.tasks.get(id);
    if(!t||!['todo','started'].includes(t.status))throw Error('安排已变化，请重新查看');
-   await db.tasks.update(id,{note:note.value,mood:mood.value,status:'started',locked:t.locked??t.stars});
+   await db.tasks.update(id,{note,mood,status:'started',locked:t.locked??t.stars});
   });
   modal.value='';notify('进度已保存，稍后可以继续。');
  });
 }
-async function submitResult(){await run(async()=>{const task=selected.value!;if(focus.session?.taskId===task.id)await pauseFocus('准备记录结果');const achieved=await completeTask(task.id,result.value,note.value,mood.value);if(focus.session?.taskId===task.id)focus.session=null;modal.value='';notify(achieved?`本周目标达成！本次获得 ${task.locked??task.stars} 颗星星`:result.value==='done'?`已经记好啦！获得 ${task.locked??task.stars} 颗星星`:'这一部分努力，已经记好啦');if(page.value==='focus')go('today');});}
+const celebration=ref<{title:string;detail:string}>();
+let celebrationTimer:ReturnType<typeof setTimeout>;
+onUnmounted(()=>clearTimeout(celebrationTimer));
+async function submitResult(result:'done'|'partial',note:string,mood:string){
+ await run(async()=>{
+  const task=selected.value!;
+  if(focus.session?.taskId===task.id)await pauseFocus('准备记录结果');
+  const achieved=await completeTask(task.id,result,note,mood,task);
+  if(focus.session?.taskId===task.id)focus.session=null;
+  modal.value='';
+  if(page.value==='focus')go('today');
+  if(achieved===undefined){notify('这次努力已经记录过啦');return;}
+  const saved=await db.tasks.get(task.id);
+  const stars=result==='done'?saved?.locked:0;
+  let title=result==='partial'?'每一步都算数！':note||mood?'谢谢你和我分享！':'又完成了一件事！';
+  let detail=result==='partial'?'今天的进步已经记下啦':achieved?'本周目标达成啦！':'这次努力已经记好啦';
+  if(task.exploration&&result==='done'){
+   const n=await db.tasks.where('planId').equals(task.planId!).filter(t=>!!t.exploration&&t.status==='done').count();
+   detail=n===1?'第一次探索成功！':n%5===0?'已经探索 '+n+' 次啦！':'新发现已经收好啦';
+  }
+  if(mood==='sad'||mood==='tired')title='辛苦啦，休息一下吧。';
+  clearTimeout(celebrationTimer);
+  celebration.value={title,detail:detail+(stars?' · 获得 '+stars+' 颗星星':'')};
+  celebrationTimer=setTimeout(()=>celebration.value=undefined,1900);
+ });
+}
 function download(data:string,name:string,type:string){const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);}
 async function saveBackup(){await run(async()=>{if(focus.session)await pauseFocus('导出备份');download(JSON.stringify(await exportBackup(),null,2),'成长森林-'+day()+'.json','application/json');backedUp.value=true;lastExport.value=day();try{localStorage.setItem('forest-last-export',day())}catch{}notify('备份文件已生成，请确认文件已保存。');});}
 async function loadBackup(event:Event){await run(async()=>{const file=(event.target as HTMLInputElement).files?.[0];if(!file)return;if(file.size>20*1024*1024)throw Error('备份文件太大，请选择20MB以内的文件');backup.value=validateBackup(JSON.parse(await file.text()));backedUp.value=!profile.value;confirmedSaved.value=!profile.value;modal.value='import';});(event.target as HTMLInputElement).value='';}
@@ -98,7 +136,7 @@ function shift(index:number,delta:number){const ids=[...sortIds.value];[ids[inde
 function exportCsv(){requireParent();const cell=(s:unknown)=>'"'+String(s).replace(/^[=+@\-\t\r]/,"'$&").replaceAll('"','""')+'"';download('\uFEFF'+[['任务','方向','安排日期','结果','实际完成日期','获得星星','陪伴情况'],...records.value.map(t=>[t.name,t.category,t.date,t.status==='done'?'完成':'部分完成',day(t.resultAt),t.status==='done'?(t.locked??t.stars):0,supportLabels[t.support??'unrecorded']])].map(row=>row.map(cell).join(',')).join('\r\n'),'成长记录-'+day()+'.csv','text/csv;charset=utf-8');}
 watch(range,()=>offset.value=0);
 let returnFocus:HTMLElement|null=null;
-watch(modal,async value=>{error.value='';if(value){returnFocus=document.activeElement as HTMLElement;await nextTick();document.querySelector<HTMLElement>('.modal input:not([type=radio]),.modal button')?.focus();document.body.style.overflow='hidden';}else{document.body.style.overflow='';returnFocus?.focus();}});
+watch(modal,async value=>{error.value='';if(value){toast.value='';celebration.value=undefined;returnFocus=document.activeElement as HTMLElement;await nextTick();document.querySelector<HTMLElement>('.modal input:not([type=radio]),.modal button')?.focus();document.body.style.overflow='hidden';}else{document.body.style.overflow='';returnFocus?.focus();}});
 function trapFocus(event:KeyboardEvent){if(!modal.value||event.key!=='Tab')return;const nodes=[...document.querySelectorAll<HTMLElement>('.modal button:not(:disabled),.modal input:not(:disabled),.modal select,.modal textarea')].filter(el=>el.offsetParent!==null);const first=nodes[0],last=nodes[nodes.length-1];if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}}
 watch(()=>profile.value?.reduceMotion,v=>document.documentElement.classList.toggle('reduced-motion',!!v));
 const subscription=liveQuery(async()=>({profile:await db.profiles.get('student'),plans:await db.plans.toArray(),tasks:await db.tasks.toArray(),sessions:await db.sessions.toArray(),segments:await db.segments.toArray(),ledger:await db.ledger.toArray(),order:await db.orders.get(day()),journeys:await db.journeys.toArray()})).subscribe({next:data=>{profile.value=data.profile;plans.value=data.plans;tasks.value=data.tasks;sessions.value=data.sessions;segments.value=data.segments;balance.value=data.ledger.reduce((n,l)=>n+l.delta,0);order.value=data.order??{ids:[],revision:0};currentStage.value=data.journeys.filter(j=>j.companionId===data.profile?.companion).sort((a,b)=>b.startedAt-a.startedAt)[0]?.stage??1;loaded.value=true;},error:e=>{storageFailed.value=true;error.value='无法打开记录，请检查存储权限和可用空间。请勿清除已有数据。';console.error(e);loaded.value=true;}});
@@ -117,6 +155,24 @@ onUnmounted(()=>{clearInterval(parentTimer);document.removeEventListener('pointe
 .weekly-meter{display:flex;gap:4px;margin:6px 0}
 .weekly-meter i{background:#dfebe6;border-radius:6px;width:18px;height:9px}
 .weekly-meter .filled{background:#17986e}
+.task-actions .direct{grid-column:1/-1}
+.discovery-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
+.discovery-grid button{display:grid;justify-items:start;align-content:start;gap:6px;padding:16px;text-align:left;white-space:normal;overflow-wrap:anywhere;background:#def3e4;color:#244c41;border:1px solid #32534015;border-radius:22px;box-shadow:0 4px #275a401a;height:auto}
+.discovery-grid button:only-child{grid-column:1/-1;grid-template-columns:auto 1fr;align-items:center;column-gap:14px}
+.discovery-grid button:only-child img{grid-row:1/4}
+.discovery-grid button:nth-child(4n+2){background:#fff0c9}
+.discovery-grid button:nth-child(4n+3){background:#e4edff}
+.discovery-grid button:nth-child(4n){background:#fbe6da}
+.discovery-grid img{width:38px;height:38px}
+.discovery-grid button:active{transform:translateY(3px);box-shadow:none}
+.discovery-grid span{font-size:14px}
+@media(max-width:380px){.discovery-grid{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:no-preference){.discovery-grid span{animation:pop-count .45s ease-out}}
+@keyframes pop-count{50%{transform:scale(1.1);color:#087554}}
+.celebration{position:fixed;z-index:150;top:calc(env(safe-area-inset-top) + 18px);left:50%;transform:translateX(-50%);width:min(92vw,410px);display:flex;align-items:center;background:#fff9e4;color:#264d40;box-shadow:0 10px 38px #26382336;border-radius:24px;padding:14px;gap:12px;white-space:normal;text-align:left;font-size:15px}
+.celebration strong{display:block;font-size:19px}
+.celebration img{width:60px;height:68px;object-fit:contain}
+@media(prefers-reduced-motion:no-preference){.celebration img{animation:pop-count .5s ease-out}}
 </style>
 
 <template>
@@ -138,16 +194,16 @@ onUnmounted(()=>{clearInterval(parentTimer);document.removeEventListener('pointe
   <ParentDashboard :last-export="lastExport" v-else-if="page==='parent'" :today="today" @notice="notify" />
   <main v-else-if="page==='today'">
    <section class="page-heading storybook-heading"><div><div class="eyebrow">每天进步一点点</div><h1>今日行动</h1><p class="muted">{{new Date(today+'T12:00:00+08:00').toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})}}</p></div><div class="hello"><img :key="buddy.join()" class="buddy-motion" :src="companionImage(profile.companion,currentStage)" :alt="companions.find(c=>c[0]===profile?.companion)?.[1]"></div></section>
-   <div class="daily-summary"><div><span class="round-icon"><img src="./assets/icons/themed/Sprout.svg" alt=""></span><div><strong>已完成 {{doneToday.length}} 件</strong><span>每一步努力，都有意义</span></div></div><div><span class="round-icon"><img src="./assets/icons/themed/Clock.svg" alt=""></span><div><strong>专注 {{todayMinutes}} 分钟</strong><span>一次专心做一件事</span></div></div></div>
+   <div class="daily-summary"><div><span class="round-icon"><img src="./assets/icons/themed/Sprout.svg" alt=""></span><div><strong>已完成 {{doneToday.length}} 件</strong><span>每一步努力，都有意义</span></div></div><div><span class="round-icon"><img src="./assets/icons/themed/Clock.svg" alt=""></span><div><strong>{{todayMinutes?'专注 '+todayMinutes+' 分钟':'今天的脚印'}}</strong><span>{{todayMinutes?'一次专心做一件事':'慢慢来就好'}}</span></div></div></div>
    <button v-if="focus.session" class="session-banner" @click="go('focus')">{{focus.session.status==='running'?'正在专注':'专注已暂停'}} · {{currentTask?.name}}<span>回到专注 →</span></button>
    <p class="buddy-note" role="status"><img :key="buddy.join()" class="buddy-motion" :src="'./assets/mood-'+buddy[0]+'.webp'" alt="">{{profile.nickname}}，{{buddy[1]}}</p>
    <div class="section-heading today-toolbar"><h2>接下来做什么？</h2><div v-if="parentSession.unlocked" class="actions"><button class="secondary" @click="modal='choose'"><img src="./assets/icons/themed/ListChecks.svg" alt="">选择任务</button><button class="quiet" :disabled="pending.length<2" @click="startSort"><img src="./assets/icons/themed/ArrowUpDown.svg" alt="">调整顺序</button></div></div>
-   <section v-if="!pending.length&&!options.length" class="panel empty"><img src="./assets/empty-records.webp" alt="" class="empty-art"><h2>{{doneToday.length?'今天的安排都完成啦':'今天想做点什么？'}}</h2><p class="muted">{{doneToday.length?'今天辛苦啦，可以休息一下。':'和家长商量一下，今天想做哪件小事吧。'}}</p><button v-if="parentSession.unlocked" class="primary" @click="go('explore')">安排一件小事</button><button v-else-if="!tasks.length" class="primary" @click="go('parent')">请家长安排第一件小事</button></section>
-   <article v-for="(task,index) in pending" :key="task.id" class="panel task-card" :id="'task-'+task.id" :class="{featured:index===0, 'task-target':route.query.task===task.id}"><div class="task-content"><div class="category-tile" :class="'cat-'+task.category"><img :src="'./assets/icons/themed/'+iconNames[task.category]+'.svg'" alt=""></div><div class="task-description"><span v-if="index===0" class="eyebrow">{{task.status==='started'?'继续这件小事':'下一件小事'}}</span><h2>{{task.name}}</h2><div class="meta">{{task.category}}<span><img class="meta-icon" src="./assets/icons/themed/Clock.svg" alt=""> {{task.minutes}} 分钟</span><span class="stars"><template v-if="(task.locked??task.stars)===0">无星星奖励</template><template v-else><img class="gold-star" src="./assets/icons/gold-star.svg" alt=""> {{task.locked??task.stars}} 颗星星</template></span></div><p>{{task.criteria}}</p></div></div><div class="task-actions"><button class="primary" :disabled="busy||!!focus.session" @click="begin(task)"><img src="./assets/icons/themed/Play.svg" alt="">开始专注</button><button class="secondary" @click="checkTask(task)"><img src="./assets/icons/themed/CircleCheck.svg" alt="">记录完成</button></div></article>
+   <section v-if="!pending.length&&!options.length&&!discoveries.length" class="panel empty"><img src="./assets/empty-records.webp" alt="" class="empty-art"><h2>{{doneToday.length?'今天的安排都完成啦':'今天想做点什么？'}}</h2><p class="muted">{{doneToday.length?'今天辛苦啦，可以休息一下。':'和家长商量一下，今天想做哪件小事吧。'}}</p><button v-if="parentSession.unlocked" class="primary" @click="go('explore')">安排一件小事</button><button v-else-if="!tasks.length" class="primary" @click="go('parent')">请家长安排第一件小事</button></section>
+   <article v-for="(task,index) in pending" :key="task.id" class="panel task-card" :id="'task-'+task.id" :class="{featured:index===0, 'task-target':route.query.task===task.id}"><div class="task-content"><div class="category-tile" :class="'cat-'+task.category"><img :src="'./assets/icons/themed/'+iconNames[task.category]+'.svg'" alt=""></div><div class="task-description"><span v-if="index===0" class="eyebrow">{{task.status==='started'?'继续这件小事':'下一件小事'}}</span><h2>{{task.name}}</h2><div class="meta">{{task.category}}<span v-if="task.timed!==false"><img class="meta-icon" src="./assets/icons/themed/Clock.svg" alt=""> {{task.minutes}} 分钟</span><span class="stars"><template v-if="(task.locked??task.stars)===0">无星星奖励</template><template v-else><img class="gold-star" src="./assets/icons/gold-star.svg" alt=""> {{task.locked??task.stars}} 颗星星</template></span></div><p>{{task.criteria}}</p></div></div><div class="task-actions"><button v-if="task.timed!==false" class="primary" :disabled="busy||!!focus.session" @click="begin(task)"><img src="./assets/icons/themed/Play.svg" alt="">开始专注</button><button :class="task.timed===false?'primary wide direct':'secondary'" @click="checkTask(task)"><img src="./assets/icons/themed/CircleCheck.svg" alt="">记录完成</button></div></article>
    <section v-if="options.length" class="panel">
     <h2>本周自由安排</h2><p class="small muted">哪天做，你来选。今天也可以休息。</p>
     <article v-for="p in options" :key="p.rule.id" class="weekly-choice">
-     <div><strong>{{p.rule.taskName}}</strong><p class="small">{{p.rule.minutes}} 分钟 · 每次 {{p.rule.stars}} 颗星星</p>
+     <div><strong>{{p.rule.taskName}}</strong><p class="small">{{p.rule.timed===false?'直接记录':p.rule.minutes+' 分钟'}} · 每次 {{p.rule.stars}} 颗星星</p>
       <div class="weekly-meter"><i v-for="n in p.target" :key="n" :class="{filled:n<=p.count}"></i></div>
       <small>本周 {{p.count}} / {{p.target}} 次</small>
      </div>
@@ -157,6 +213,18 @@ onUnmounted(()=>{clearInterval(parentTimer);document.removeEventListener('pointe
      <span v-else>{{p.current.status==='done'?'今天完成啦':p.current.status==='partial'?'今天已记录':p.current.status==='paused'?'已暂停':'今天已选'}}</span>
     </article>
    </section>
+   <section v-if="discoveries.length" class="panel">
+    <h2>自由探索</h2><p class="muted">有兴趣的时候，来试一试吧！</p>
+    <div class="discovery-grid">
+     <button v-for="d in discoveries.slice(0,expandedExploration?undefined:4)" :key="d.rule.id" @click="openDiscovery(d)">
+      <img :src="'./assets/icons/themed/'+iconNames[d.rule.category]+'.svg'" alt="">
+      <strong>{{d.rule.taskName}}</strong>
+      <span :key="d.count">已探索 {{d.count}} 次</span>
+      <small>{{d.open?'继续探索':d.paid?'今天已记录':d.rule.stars?'⭐ '+d.rule.stars+' 颗星星':'自由体验'}}</small>
+     </button>
+    </div>
+    <button v-if="discoveries.length>4" class="quiet wide" :aria-expanded="expandedExploration" @click="expandedExploration=!expandedExploration">{{expandedExploration?'收起':'查看全部探索'}}</button>
+   </section>
    <details class="panel fold"><summary>已完成 {{doneToday.length}} 件</summary><div v-for="t in doneToday" :key="t.id" class="record-row"><span>✓ {{t.name}}</span><span class="stars"><img class="gold-star" src="./assets/icons/gold-star.svg" alt="星星"> {{t.locked??t.stars}}</span></div><p v-if="!doneToday.length" class="muted">完成后，这里会留下你的足迹。</p></details>
    <details class="panel fold"><summary>之前的安排 {{earlier.length}} 件</summary><div v-for="t in earlier" :key="t.id" class="record-row"><div>{{t.name}}<small>{{t.date}}</small></div><button class="secondary" @click="checkTask(t)">记录结果</button></div></details>
   </main>
@@ -164,10 +232,10 @@ onUnmounted(()=>{clearInterval(parentTimer);document.removeEventListener('pointe
   <main v-else-if="page==='explore'">
    <section class="page-heading"><div><div class="eyebrow">从一件想做的事开始</div><h1>管理安排</h1><p class="muted">把小小的想法，变成每天的行动。</p></div><button class="primary" @click="newTask()"><img src="./assets/icons/themed/Plus.svg" alt="">创建独立任务</button></section>
    <div class="category-tabs"><button v-for="c in ['全部',...categories]" :key="c" :class="{active:filter===c}" @click="filter=c"><img v-if="iconNames[c]" :src="'./assets/icons/themed/'+iconNames[c]+'.svg'" alt="">{{c}}</button></div>
-   <Planner :category="filter" @notice="notify" />
-   <div class="section-heading"><h2>我的安排</h2><span class="muted">{{tasks.filter(t=>filter==='全部'||t.category===filter).length}} 项</span></div>
+   <Planner :today="today" :category="filter" @notice="notify" />
+   <div class="section-heading"><h2>我的安排</h2><span class="muted">{{tasks.filter(t=>!t.exploration&&(filter==='全部'||t.category===filter)).length}} 项</span></div>
    <section v-if="!tasks.some(t=>filter==='全部'||t.category===filter)" class="panel empty"><img class="empty-art" src="./assets/empty-records.webp" alt=""><h2>让一个小想法发芽</h2><p class="muted">读一段故事、整理书包，或者练习喜欢的事。</p><button class="primary" @click="newTask()">安排我的第一件事</button></section>
-   <div class="arrangements"><article v-for="t in tasks.filter(t=>filter==='全部'||t.category===filter)" :key="t.id" class="panel arrangement"><div class="meta"><span class="tag">{{t.category}}</span><span>{{t.date}}</span><span v-if="t.planId">来自计划</span></div><h2>{{t.name}}</h2><p>{{t.criteria}}</p><div class="meta"><span>{{t.minutes}} 分钟</span><span class="stars"><img class="gold-star" src="./assets/icons/gold-star.svg" alt="星星"> {{t.locked??t.stars}}</span></div><template v-if="['todo','started','paused'].includes(t.status)"><button class="secondary wide" @click="newTask(t)">查看与编辑</button><button class="quiet" :disabled="busy" @click="run(async()=>{await setTaskPaused(t.id,t.status!=='paused');notify(t.status==='paused'?'安排已恢复':'安排已暂停')})">{{t.status==='paused'?'恢复这项安排':'暂停这项安排'}}</button></template><span class="result-tag">{{({todo:'待完成',started:'已开始',paused:'已暂停',done:'✓ 已完成',partial:'已记录部分完成',ended:'已结束，不再安排'})[t.status]}}</span></article></div>
+   <div class="arrangements"><article v-for="t in tasks.filter(t=>!t.exploration&&(filter==='全部'||t.category===filter))" :key="t.id" class="panel arrangement"><div class="meta"><span class="tag">{{t.category}}</span><span>{{t.date}}</span><span v-if="t.planId">来自计划</span></div><h2>{{t.name}}</h2><p>{{t.criteria}}</p><div class="meta"><span>{{t.timed===false?'直接记录':t.minutes+' 分钟'}}</span><span class="stars"><img class="gold-star" src="./assets/icons/gold-star.svg" alt="星星"> {{t.locked??t.stars}}</span></div><template v-if="['todo','started','paused'].includes(t.status)"><button class="secondary wide" @click="newTask(t)">查看与编辑</button><button class="quiet" :disabled="busy" @click="run(async()=>{await setTaskPaused(t.id,t.status!=='paused');notify(t.status==='paused'?'安排已恢复':'安排已暂停')})">{{t.status==='paused'?'恢复这项安排':'暂停这项安排'}}</button></template><span class="result-tag">{{({todo:'待完成',started:'已开始',paused:'已暂停',done:'✓ 已完成',partial:'已记录部分完成',ended:'已结束，不再安排'})[t.status]}}</span></article></div>
   </main>
   <main v-else-if="page==='growth'">
    <section class="page-heading growth-heading"><div><div class="eyebrow">每一份努力，都留下了足迹</div><h1>我的成长</h1></div><div class="balance"><span>当前可用星星</span><strong><img class="gold-star" src="./assets/icons/gold-star.svg" alt="星星"> {{balance}}</strong></div></section>
@@ -175,18 +243,31 @@ onUnmounted(()=>{clearInterval(parentTimer);document.removeEventListener('pointe
    <div class="report-controls"><div class="segmented"><button v-for="r in ['天','周','月','全部']" :key="r" :class="{active:range===r}" @click="range=r">{{r}}</button></div><div v-if="range!=='全部'" class="date-controls"><button aria-label="上一区间" @click="offset--">‹</button><span>{{rangeDates[0]}}<template v-if="range!=='天'"> — {{rangeDates[1]}}</template></span><button aria-label="下一区间" :disabled="offset>=0" @click="offset++">›</button></div><span v-else>全部成长记录</span></div>
    <div class="stats"><div class="panel"><img src="./assets/icons/themed/CircleCheck.svg" alt=""><strong>{{records.filter(t=>t.status==='done').length}}<small>件</small></strong><span>实际完成任务</span></div><div class="panel"><img src="./assets/icons/themed/Clock.svg" alt=""><strong>{{Math.floor(reportMs/60000)}}<small>分钟</small></strong><span>累计专注</span></div><div class="panel"><img src="./assets/icons/gold-star.svg" alt=""><strong>{{reportStars}}<small>颗</small></strong><span>任务获得星星</span></div><div class="panel"><img src="./assets/icons/themed/Timer.svg" alt=""><strong>{{reportSessions.length}}<small>段</small></strong><span>已结束专注</span></div></div>
    <section class="panel chart-panel"><div class="section-heading"><h2>我的专注足迹</h2><span class="muted">按实际专注日期</span></div><div v-if="trend.length" class="chart"><div v-for="t in trend" :key="t.date" class="bar-column"><span>{{t.minutes}} 分</span><div class="bar" :style="{height:Math.max(4,t.minutes/maxTrend*140)+'px'}"></div><small>{{t.date.slice(5)}}</small></div></div><div v-else class="empty compact"><img src="./assets/empty-records.webp" alt="" class="empty-art"><p>从一次行动开始，留下你的成长足迹。</p></div></section>
-   <section class="panel"><div class="section-heading"><h2>任务记录</h2><button v-if="parentSession.unlocked" class="quiet" :disabled="!records.length" @click="exportCsv">导出 CSV</button></div><div v-for="t in records" :key="t.id" class="record-row"><div><strong>{{t.name}}</strong><small>{{day(t.resultAt)}} · {{t.category}} · {{t.status==='done'?'完成了':'做了一部分'}}</small><p v-if="t.note" class="small">{{t.note}}</p><small v-if="t.support && !['unrecorded','excluded'].includes(t.support)">{{supportLabels[t.support]}} · 每一步努力都值得记住</small></div><span v-if="t.status==='done'" class="stars"><img class="gold-star" src="./assets/icons/gold-star.svg" alt="星星"> {{t.locked??t.stars}}</span></div><p v-if="!records.length" class="muted">这个时间里还没有记录。</p></section>
+   <section class="panel"><div class="section-heading"><h2>任务记录</h2><button v-if="parentSession.unlocked" class="quiet" :disabled="!records.length" @click="exportCsv">导出 CSV</button></div><div v-for="t in records" :key="t.id" class="record-row"><div><strong>{{t.name}}</strong><small>{{day(t.resultAt)}} · {{t.category}} · {{t.status==='done'?'完成了':'做了一部分'}}</small><small v-if="t.mood">{{({happy:'😄 开心',calm:'😊 平静',tired:'😮‍💨 有点累',sad:'😢 难过'} as Record<string,string>)[t.mood]}}</small><p v-if="t.note" class="small">{{t.note}}</p><small v-if="t.support && !['unrecorded','excluded'].includes(t.support)">{{supportLabels[t.support]}} · 每一步努力都值得记住</small></div><span v-if="t.status==='done'" class="stars"><img class="gold-star" src="./assets/icons/gold-star.svg" alt="星星"> {{t.locked??t.stars}}</span></div><p v-if="!records.length" class="muted">这个时间里还没有记录。</p></section>
    <GrowthProgress :profile="profile" :from="rangeDates[0]!" :to="rangeDates[1]!" />
   </main>
   <Rewards :key="String(parentSession.unlocked)" v-else-if="page==='growth/rewards'" :parent="parentSession.unlocked" :from="rangeDates[0]!" :to="rangeDates[1]!" @back="go('growth')" @notice="notify" /><main v-else-if="page==='focus'" class="focus-page"><button class="quiet" @click="go('today')">‹ 返回今日行动</button><template v-if="focus.session"><span class="eyebrow">{{focus.session.status==='running'?'现在，只做这一件事':'休息一下，准备好了再继续'}}</span><h1>{{currentTask?.name}}</h1><p class="muted">{{currentTask?.criteria}}</p><div class="timer-circle"><span>{{focus.session.status==='paused'?'已暂停':focus.session.mode==='countdown'?'剩余时间':'累计时间'}}</span><strong class="timer">{{clock}}</strong><span>已记录 {{Math.floor(focus.session.effectiveMs/60000)}} 分钟</span></div><p>{{focus.session.reason}}</p><div class="focus-actions"><button v-if="focus.session.status==='running'" class="primary" :disabled="busy" @click="run(()=>pauseFocus())">暂停一下</button><button v-else class="primary" :disabled="busy" @click="run(resumeFocus)">继续专注</button><button class="secondary" :disabled="busy" @click="run(async()=>{await finishFocus();notify('本段专注已保存，任务结果可以另外记录');go('today')})">结束本段</button></div><img class="focus-companion" src="./assets/04-zhizhi.webp" alt="安静陪伴的智智"><p class="small muted">离开浏览器或锁屏会自动暂停，回来后手动继续。</p></template><section v-else class="empty"><h1>这一段专注已结束</h1><p>专注时间已经记录，任务不会自动完成。</p><button class="primary" @click="go('today')">回到今日行动</button></section></main>
   <main v-else-if="page==='settings'"><div class="page-heading settings-heading"><div><div class="eyebrow">照顾好我的成长记录</div><h1>备份与设置</h1></div><img class="settings-art" src="./assets/saved-success.webp" alt=""><button class="quiet" @click="go('today')">返回今日行动</button></div><section class="panel"><h2>我的资料</h2><p>{{profile.nickname}} · {{profile.grade}}</p><label class="checkbox-row"><input type="checkbox" :checked="profile.reduceMotion" @change="run(()=>db.profiles.update('student',{reduceMotion:($event.target as HTMLInputElement).checked}))">减少动效</label><p class="muted small">日期按北京时间记录。</p></section><section class="panel"><h2>给成长记录留一份备份</h2><p>最近生成备份：{{lastExport||'暂无记录'}}。请确认文件已保存。换设备时在新浏览器欢迎页选择“我有备份，导入记录”。</p><p>记录保存在这个浏览器里。更换设备或清理浏览器前，请先导出备份。</p><div class="actions"><button class="primary" :disabled="busy" @click="saveBackup"><img src="./assets/icons/themed/Download.svg" alt="">导出完整备份</button><label class="file-button secondary">导入备份<input type="file" accept="application/json,.json" @change="loadBackup"></label></div><p class="small muted">导入会整体替换当前记录。先预览，再确认。</p></section></main>
   <main v-else class="empty"><h1>这条小路还没找到</h1><button class="primary" @click="go('today')">回到今日行动</button></main>
   <nav v-if="profile&&page!=='focus'" class="bottom-nav" :class="{'child-nav':!parentSession.unlocked}" aria-label="主导航"><a v-for="n in navigation" :key="n[0]" :href="'#/'+n[0]" :class="{active:(page===n[0]||(n[0]==='plans'&&page.startsWith('plans/'))||(n[0]==='growth'&&page==='growth/rewards')||(n[0]==='parent'&&page==='parent-gate'))}" :aria-current="(page===n[0]||(n[0]==='plans'&&page.startsWith('plans/'))||(n[0]==='growth'&&page==='growth/rewards')||(n[0]==='parent'&&page==='parent-gate'))?'page':undefined"><img :src="navIcon(n[1]!)" alt=""><span>{{n[2]}}</span></a></nav>
-  <div v-if="toast" class="toast" role="status">✓ {{toast}}</div>
-  <div v-if="modal" class="modal-backdrop" @click.self="!busy&&(modal='')"><section class="modal panel" role="dialog" aria-modal="true" aria-labelledby="modal-title" @keydown.esc="!busy&&(modal='')"><div class="modal-head"><h2 id="modal-title">{{({task:editing?'编辑任务':'创建独立任务',complete:'看看，这件事做得怎么样？',sort:'调整任务顺序',choose:'选择已有任务',start:'准备开始专注',import:'导入备份预览',companion:'选择陪伴我的伙伴'} as Record<string,string>)[modal]}}</h2><button class="icon-button" aria-label="关闭" :disabled="busy" @click="modal=''">×</button></div><p v-if="error" class="error" role="alert">{{error}}</p>
-   <form v-if="modal==='task'&&parentSession.unlocked" @submit.prevent="submitTask"><label>我想做什么<input v-model="form.name" required maxlength="40" placeholder="比如：阅读一段故事"></label><div class="two-col"><label>属于哪个方向<select v-model="form.category"><option v-for="c in categories" :key="c">{{c}}</option></select></label><label v-if="!editing">多久做一次<select v-model="weekly"><option :value="false">只做一次</option><option :value="true">每周几次（自由安排）</option></select></label><label>{{weekly?'开始日期':'安排在哪一天'}}<input :disabled="editing?.flexible" v-model="form.date" required type="date"></label></div><div v-if="weekly"><label>结束日期<input type="date" required v-model="until" :min="form.date"></label><label>每周次数<select v-model.number="times"><option v-for="n in 7" :key="n" :value="n">{{n}} 次</option></select></label><p class="small muted">周一到周日自由选，每天最多一次。首尾周按可用天数自动调低目标。</p><small>保存时同步建立目标和计划。</small></div><label>做到什么就算完成<textarea v-model="form.criteria" required maxlength="200" placeholder="比如：读完一段，说说最喜欢的情节。"></textarea></label><div class="two-col"><label>预计用时（分钟）<input v-model.number="form.minutes" required type="number" min="1" max="60" step="1"></label><label>完整完成获得星星<input v-model.number="form.stars" :disabled="editing?.locked!==undefined" required type="number" min="0" max="99" step="1"></label></div><p class="small muted">{{editing?.locked!==undefined?'任务已经开始，奖励已锁定为 '+editing.locked+' 颗星星。':'可以设置 0—99 颗星星；部分完成不发星星。'}}</p><button class="primary wide" :disabled="busy">{{busy?'正在保存…':'保存安排'}}</button></form>
-   <form v-else-if="modal==='complete'" @submit.prevent="submitResult"><h3>{{selected?.name}}</h3><p class="criteria">完成标准：{{selected?.criteria}}</p><fieldset class="result-options"><label><input v-model="result" type="radio" value="done" name="result">完成了 <span class="stars"><img class="gold-star" src="./assets/icons/gold-star.svg" alt="星星"> {{selected?.locked??selected?.stars}}</span></label><label><input v-model="result" type="radio" value="partial" name="result">做了一部分</label></fieldset><p v-if="result==='partial'" class="criteria">结束本次后不发星星，也不能再改为完成。想接着做，请保存进度。</p><label>现在的心情（可以跳过）</label><div class="moods"><button v-for="m in [['happy','开心'],['calm','平静'],['tired','疲惫'],['sad','难过']]" :key="m[0]" type="button" :aria-pressed="mood===m[0]" :class="{selected:mood===m[0]}" @click="mood=mood===m[0]?'':m[0]!"><img :src="'./assets/mood-'+m[0]+'.webp'" alt="">{{m[1]}}</button></div><label>留一句话（可以跳过）<textarea v-model="note" maxlength="500" placeholder="今天有什么想记住的？"></textarea></label><div class="result-footer"><button v-if="result==='partial'" type="button" class="primary wide" :disabled="busy" @click="saveProgress">保存进度，稍后继续</button><button :class="result==='partial'?'secondary wide':'primary wide'" :disabled="busy">{{busy?'正在保存…':result==='partial'?'今天先到这里，结束本次':'记好这次努力'}}</button></div></form>
-   <div v-else-if="modal==='start'"><h3>{{selected?.name}}</h3><p>{{selected?.criteria}}</p><div class="segmented"><button :class="{active:mode==='countdown'}" @click="mode='countdown'">倒计时 {{selected?.minutes}} 分钟</button><button :class="{active:mode==='up'}" @click="mode='up'">正计时</button></div><p class="muted">准备好了吗？专注时不用着急。</p><button class="primary wide" :disabled="busy" @click="run(async()=>{await startFocus(selected!.id,mode);go('focus')})">开始专注</button></div>
+  <button v-if="celebration&&profile&&!modal" class="celebration" @click="celebration=undefined">
+   <img :src="companionImage(profile.companion,currentStage)" alt=""><span role="status"><strong>{{celebration.title}}</strong>{{celebration.detail}}</span>
+  </button>
+  <div v-if="toast&&!celebration" class="toast" role="status">✓ {{toast}}</div>
+  <div v-if="modal" class="modal-backdrop" @click.self="!busy&&(modal='')"><section class="modal panel" role="dialog" aria-modal="true" aria-labelledby="modal-title" @keydown.esc="!busy&&(modal='')"><div class="modal-head"><h2 id="modal-title">{{({task:editing?'编辑任务':'创建独立任务',discovery:'自由探索',complete:selected?.exploration?'记录探索':'记录成长',sort:'调整任务顺序',choose:'选择已有任务',start:'准备开始专注',import:'导入备份预览',companion:'选择陪伴我的伙伴'} as Record<string,string>)[modal]}}</h2><button class="icon-button" aria-label="关闭" :disabled="busy" @click="modal=''">×</button></div><p v-if="error" class="error" role="alert">{{error}}</p>
+   <form v-if="modal==='task'&&parentSession.unlocked" @submit.prevent="submitTask"><label>我想做什么<input v-model="form.name" required maxlength="40" placeholder="比如：阅读一段故事"></label><div class="two-col"><label>属于哪个方向<select v-model="form.category"><option v-for="c in categories" :key="c">{{c}}</option></select></label><label v-if="!editing">多久做一次<select v-model="weekly" @change="form.timed=weekly!=='explore'"><option value="explore">自由探索</option><option :value="false">只做一次</option><option :value="true">每周几次（自由安排）</option></select></label><label>{{weekly?'开始日期':'安排在哪一天'}}<input :disabled="editing?.flexible" v-model="form.date" required type="date"></label></div><div v-if="weekly"><label>结束日期<input type="date" required v-model="until" :min="form.date"></label><template v-if="weekly==='explore'"><div class="criteria"><label>可以完成几次<select v-model="repeatable"><option :value="true">可以重复完成</option><option :value="false">只完成一次</option></select></label><p class="small">有效期内自由选择日期，无最低次数。每天首次完整完成发星并计入伙伴成长。</p></div></template><template v-else><label>每周次数<select v-model.number="times"><option v-for="n in 7" :key="n" :value="n">{{n}} 次</option></select></label><p class="small muted">周一到周日自由选，每天最多一次。首尾周按可用天数自动调低目标。</p></template><small>保存时同步建立目标和计划。</small></div><label>做到什么就算完成<textarea v-model="form.criteria" required maxlength="200" placeholder="比如：读完一段，说说最喜欢的情节。"></textarea></label><label class="checkbox-row"><input type="checkbox" role="switch" v-model="form.timed" :disabled="editing?.locked!==undefined">需要专注计时</label><small v-if="!form.timed" class="muted">完成后直接记录，无需计时。</small><div class="two-col"><label v-if="form.timed">预计用时（分钟）<input v-model.number="form.minutes" required type="number" min="1" max="60" step="1"></label><label>完整完成获得星星<input v-model.number="form.stars" :disabled="editing?.locked!==undefined" required type="number" min="0" max="99" step="1"></label></div><p class="small muted">{{editing?.locked!==undefined?'任务已经开始，奖励已锁定为 '+editing.locked+' 颗星星。':'可以设置 0—99 颗星星；部分完成不发星星。'}}</p><button class="primary wide" :disabled="busy">{{busy?'正在保存…':'保存安排'}}</button></form>
+   <section v-else-if="modal==='discovery'&&selected">
+    <template v-if="discovery">
+     <h3>{{selected.name}}</h3><p>{{selected.criteria}}</p>
+     <p>已探索 {{discovery.count}} 次 · {{discovery.rule.repeatable===false?'只完成一次':'可重复完成'}}</p>
+     <p class="criteria">{{discovery.paid?'今天已经记录过啦，再次探索不重复发星或增加伙伴成长。':selected.stars?'每天第一次完整探索可获得 '+selected.stars+' 颗星星':'记录发现，不发星星'}}</p>
+     <button v-if="selected.timed!==false" class="primary wide" :disabled="!!focus.session" @click="begin(selected)">开始专注 · {{selected.minutes}} 分钟</button>
+     <button class="primary wide" @click="checkTask(selected)">记录一次探索</button>
+    </template><p v-else>这项探索已结束或暂停。</p>
+    <button class="quiet wide" @click="modal=''">晚点再来</button>
+   </section>
+   <Reflection v-else-if="modal==='complete'&&selected&&profile" :task="selected" :busy="busy" :name="profile.nickname" :portrait="companionImage(profile.companion,currentStage)" @close="modal=''" @progress="saveProgress" @finish="submitResult" />
+   <div v-else-if="modal==='start'"><h3>{{selected?.name}}</h3><p>{{selected?.criteria}}</p><div class="segmented"><button :class="{active:mode==='countdown'}" @click="mode='countdown'">倒计时 {{selected?.minutes}} 分钟</button><button :class="{active:mode==='up'}" @click="mode='up'">正计时</button></div><p class="muted">准备好了吗？专注时不用着急。</p><button class="primary wide" :disabled="busy" @click="run(async()=>{await startFocus(selected!.id,mode,selected);go('focus')})">开始专注</button></div>
    <div v-else-if="modal==='sort'&&parentSession.unlocked"><div v-for="(id,i) in sortIds" :key="id" class="record-row"><span>{{tasks.find(t=>t.id===id)?.name}}</span><div class="actions"><button :disabled="i===0" :aria-label="'上移第'+(i+1)+'项'" @click="shift(i,-1)">↑</button><button :disabled="i===sortIds.length-1" :aria-label="'下移第'+(i+1)+'项'" @click="shift(i,1)">↓</button></div></div><button class="primary wide" :disabled="busy" @click="run(async()=>{await saveOrder([...sortIds],sortRevision);modal='';notify('任务顺序已保存')})">保存顺序</button></div>
    <div v-else-if="modal==='choose'&&parentSession.unlocked"><div class="segmented"><button v-for="tab in ['之前的安排','接下来7天','已暂停']" :key="tab" :class="{active:chooseTab===tab}" @click="chooseTab=tab">{{tab}}</button></div><div v-for="t in chosenTasks" :key="t.id" class="record-row"><div>{{t.name}}<small>{{t.date}} · {{t.category}}</small></div><button class="secondary" :disabled="busy" @click="run(async()=>{await moveToday(t.id);notify('已安排到今天')})">安排到今天</button></div><p v-if="!chosenTasks.length" class="empty muted">这里暂时没有可选择的安排。</p></div>
    <div v-else-if="modal==='import'&&backup"><p>将恢复 <strong>{{backup.profiles[0]?.nickname??'空档案'}}</strong> 的成长记录</p><dl><dt>备份时间</dt><dd>{{new Date(backup.exportedAt).toLocaleString('zh-CN')}}</dd><dt>任务</dt><dd>{{backup.tasks.length}} 项</dd><dt>目标 / 计划</dt><dd>{{backup.goals.length}} / {{backup.plans.length}} 项</dd><dt>收藏 / 旅程</dt><dd>{{backup.awards.length}} / {{backup.journeys.length}} 项</dd><dt>专注记录</dt><dd>{{backup.sessions.length}} 段</dd><dt>礼品 / 兑换记录</dt><dd>{{backup.prizes.length}} / {{backup.redemptions.length}} 项</dd><dt>图片</dt><dd>{{backup.rewardImages.length}} 张</dd><dt>版本</dt><dd>{{backup.appVersion}}</dd></dl><p class="criteria">确认后，当前浏览器中的记录会被这份备份整体替换。</p><button v-if="profile" class="secondary wide" :disabled="busy" @click="saveBackup">先导出当前档案</button><label v-if="profile" class="checkbox-row"><input v-model="confirmedSaved" :disabled="!backedUp" type="checkbox">我已确认当前备份文件保存好了</label><button class="primary wide" :disabled="busy||!backedUp||!confirmedSaved" @click="applyBackup">确认替换并恢复</button></div>
