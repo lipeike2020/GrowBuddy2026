@@ -46,6 +46,20 @@ const childPeriod=ref({range:'周',offset:0}),parentPeriod=ref({range:'天',offs
 const period=computed(()=>parentSession.unlocked?parentPeriod.value:childPeriod.value);
 const range=computed({get:()=>period.value.range,set:(value:string)=>{if(value!==period.value.range)Object.assign(period.value,{range:value,offset:0})}});
 const offset=computed({get:()=>period.value.offset,set:(value:number)=>period.value.offset=value});
+const posterOpen=ref(false),posterFailed=ref(false)
+const PosterPage=defineAsyncComponent({loader:()=>import('./poster/PosterPage.vue'),onError:(_,__,fail)=>{posterOpen.value=false;posterFailed.value=true;notify("请联网后重新打开成长海报");fail()}})
+const posterTitle=computed(()=>({天:rangeDates.value[0]===today.value?'制作今日成长卡':'制作这一天的成长卡',周:'制作一周成长小报',月:'制作月度成长画卷',全部:'制作成长纪念册'} as Record<string,string>)[range.value])
+async function sharing(key:'childPoster'|'posterNickname'|'posterTags',event:Event){
+ const input=event.target as HTMLInputElement
+ const value=input.checked
+ if(!profile.value||busy.value){input.checked=!value;return}
+ const current=profile.value,previous=current[key]
+ current[key]=value
+ await run(async()=>{
+  try{requireParent();await db.profiles.update('student',{[key]:value})}
+  catch(e){current[key]=previous;input.checked=!value;throw e}
+ })
+}
 const removeUpdateGuard=registerUpdateGuard(()=>busy.value||showPin.value||!!modal.value);onUnmounted(removeUpdateGuard);
 watch(()=>parentSession.unlocked,value=>{if(!value)modal.value='';else {range.value='天';offset.value=0;go('parent');}});
 watch(()=>profile.value?.parentPin?.hash,(value,old)=>{if(value!==old)lockParent();});
@@ -187,7 +201,7 @@ function activityArt(name:string,category:string){
 }
 watch([filter,bucket],()=>historyPage.value=1);
 watch(rangeDates,()=>recordPage.value=1);
-watch(page,()=>{if(page.value==='explore'&&route.query.due==='1'){bucket.value='今天';filter.value='全部'}showPin.value=false;pin.value='';confirmPin.value='';celebration.value=undefined;toast.value='';modal.value='';welcome.value=false});
+watch(page,()=>{posterOpen.value=posterFailed.value=false;if(page.value==='explore'&&route.query.due==='1'){bucket.value='今天';filter.value='全部'}showPin.value=false;pin.value='';confirmPin.value='';celebration.value=undefined;toast.value='';modal.value='';welcome.value=false});
 watch([page,today,rangeDates,bucket,()=>modal.value==='choose',historyPage,filter],([screen,date,span,group,choose,hpage,category],_,cleanup)=>{
  const growth=screen==='growth'||screen==='parent',manager=screen==='explore',daily=screen==='today'||screen==='focus';
  const [from,to]=growth?span:[date,date];
@@ -285,9 +299,10 @@ onUnmounted(()=>{clearInterval(parentTimer);document.removeEventListener('pointe
    :records="records" :from="rangeDates[0]!" :to="rangeDates[1]!" :expiring="plans.filter(p=>p.endDate>=today&&p.endDate<=addDays(today,6)).length">
    <div class="report-controls"><div class="segmented"><button v-for="r in ['天','周','月','全部']" :key="r" :class="{active:range===r}" @click="range=r">{{r}}</button></div><div v-if="range!=='全部'" class="date-controls"><button aria-label="上一区间" @click="offset--">‹</button><span>{{rangeDates[0]}}<template v-if="range!=='天'"> — {{rangeDates[1]}}</template></span><button aria-label="下一区间" :disabled="offset>=0" @click="offset++">›</button></div><span v-else>全部成长记录</span></div>
    <div class="stats"><div class="panel"><img src="./assets/icons/themed/CircleCheck.svg" alt=""><strong>{{records.filter(t=>t.status==='done').length}}<small>件</small></strong><span>实际完成任务</span></div><div class="panel"><img src="./assets/icons/themed/Clock.svg" alt=""><strong>{{Math.floor(reportMs/60000)}}<small>分钟</small></strong><span>累计专注</span></div><div class="panel"><img src="./assets/icons/gold-star.svg" alt=""><strong>{{reportStars}}<small>颗</small></strong><span>任务获得星星</span></div><div class="panel"><img src="./assets/icons/themed/Timer.svg" alt=""><strong>{{records.filter(t=>t.exploration).length}}<small>次</small></strong><span>探索记录</span></div></div>
+   <div class="actions"><button class="secondary" @click="posterFailed=false;posterOpen=true">生成成长海报</button><button class="quiet" :disabled="!records.length" @click="exportCsv">导出 CSV</button></div>
    <template #reports>
    <details class="panel chart-panel"><summary>查看专注趋势</summary><div class="section-heading"><h2>专注趋势</h2><span class="muted">按实际专注日期</span></div><div v-if="trend.length" class="chart"><div v-for="t in trend" :key="t.date" class="bar-column"><span>{{t.minutes}} 分</span><div class="bar" :style="{height:Math.max(4,t.minutes/maxTrend*140)+'px'}"></div><small>{{t.date.slice(5)}}</small></div></div><p v-else class="muted">暂无专注时长</p></details>
-   <button class="quiet" :disabled="!records.length" @click="exportCsv">导出 CSV</button>
+
    </template>
   </ParentDashboard>
   <main v-else-if="page==='today'">
@@ -342,6 +357,9 @@ onUnmounted(()=>{clearInterval(parentTimer);document.removeEventListener('pointe
    <section class="panel record-row rewards-link"><img src="./assets/gift-default.webp" alt=""><div><h2>我的奖励</h2><p>用积累的星星，兑换一份小期待。</p></div><button class="primary" @click="go('growth/rewards')">查看奖励 →</button></section>
    <div class="report-controls"><div class="segmented"><button v-for="r in ['天','周','月','全部']" :key="r" :class="{active:range===r}" @click="range=r">{{r}}</button></div><div v-if="range!=='全部'" class="date-controls"><button aria-label="上一区间" @click="offset--">‹</button><span>{{rangeDates[0]}}<template v-if="range!=='天'"> — {{rangeDates[1]}}</template></span><button aria-label="下一区间" :disabled="offset>=0" @click="offset++">›</button></div><span v-else>全部成长记录</span></div>
    <div class="stats"><div class="panel"><img src="./assets/icons/themed/CircleCheck.svg" alt=""><strong>{{records.filter(t=>t.status==='done').length}}<small>件</small></strong><span>实际完成任务</span></div><div class="panel"><img src="./assets/icons/themed/Clock.svg" alt=""><strong>{{Math.floor(reportMs/60000)}}<small>分钟</small></strong><span>累计专注</span></div><div class="panel"><img src="./assets/icons/gold-star.svg" alt=""><strong>{{reportStars}}<small>颗</small></strong><span>任务获得星星</span></div><div class="panel"><img src="./assets/icons/themed/Timer.svg" alt=""><strong>{{reportSessions.length}}<small>段</small></strong><span>已结束专注</span></div></div>
+   <button v-if="profile.childPoster!==false" class="poster-entry" @click="posterFailed=false;posterOpen=true">
+    <img :src="companionImage(profile.companion,currentStage)" alt=""><span><small>把这段成长足迹收藏起来</small><strong>{{posterTitle}} →</strong></span>
+   </button>
    <section class="panel chart-panel"><div class="section-heading"><h2>我的专注足迹</h2><span class="muted">按实际专注日期</span></div><div v-if="trend.length" class="chart"><div v-for="t in trend" :key="t.date" class="bar-column"><span>{{t.minutes}} 分</span><div class="bar" :style="{height:Math.max(4,t.minutes/maxTrend*140)+'px'}"></div><small>{{t.date.slice(5)}}</small></div></div><div v-else class="empty compact"><img src="./assets/empty-records.webp" alt="" class="empty-art"><p>从一次行动开始，留下你的成长足迹。</p></div></section>
    <section class="panel"><div class="section-heading"><h2>任务记录</h2></div><div v-for="t in records.slice((recordPage-1)*20,recordPage*20)" :key="t.id" class="record-row"><div><strong>{{t.name}}</strong><small>{{day(t.resultAt)}} · {{t.category}} · {{t.status==='done'?'完成了':'做了一部分'}}</small><small v-if="t.mood">{{({happy:'😄 开心',calm:'😊 很放松',tired:'😮‍💨 有点累',sad:'😢 难过'} as Record<string,string>)[t.mood]}}</small><p v-if="t.note" class="small">{{t.note}}</p><small v-if="t.support && !['unrecorded','excluded'].includes(t.support)">{{supportLabels[t.support]}} · 每一步努力都值得记住</small></div><span v-if="t.status==='done'" class="stars"><img class="gold-star" src="./assets/icons/gold-star.svg" alt="星星"> {{t.locked??t.stars}}</span></div><p v-if="!records.length" class="muted">这个时间里还没有记录。</p></section>
    <div class="actions" v-if="records.length>20||recordPage>1"><button :disabled="recordPage===1" @click="recordPage--">上一页</button>{{recordPage}}<button :disabled="recordPage*20>=records.length" @click="recordPage++">下一页</button></div>
@@ -349,9 +367,16 @@ onUnmounted(()=>{clearInterval(parentTimer);document.removeEventListener('pointe
   </main>
   <Rewards :key="String(parentSession.unlocked)" v-else-if="page==='growth/rewards'||page==='reward-admin'" :parent="parentSession.unlocked" :from="parentSession.unlocked?'0000-01-01':rangeDates[0]!" :to="parentSession.unlocked?'9999-12-31':rangeDates[1]!" @back="go('growth')" @notice="notify" /><main v-else-if="page==='focus'" class="focus-page"><button class="quiet" @click="go('today')">‹ 返回今日行动</button><template v-if="focus.session"><span class="eyebrow">{{focus.session.status==='running'?'现在，只做这一件事':'休息一下，准备好了再继续'}}</span><h1>{{currentTask?.name}}</h1><p class="muted">{{currentTask?.criteria}}</p><div class="timer-circle"><span>{{focus.session.status==='paused'?'已暂停':focus.session.mode==='countdown'?'剩余时间':'累计时间'}}</span><strong class="timer">{{clock}}</strong><span>已记录 {{Math.floor(focus.session.effectiveMs/60000)}} 分钟</span></div><p>{{focus.session.reason}}</p><div class="focus-actions"><button v-if="focus.session.status==='running'" class="primary" :disabled="busy" @click="run(()=>pauseFocus())">暂停一下</button><button v-else class="primary" :disabled="busy" @click="run(resumeFocus)">继续专注</button><button class="secondary" :disabled="busy" @click="run(async()=>{await finishFocus();notify('本段专注已保存，任务结果可以另外记录');go('today')})">结束本段</button></div><img class="focus-companion" src="./assets/04-zhizhi.webp" alt="安静陪伴的智智"><p class="small muted">离开浏览器或锁屏会自动暂停，回来后手动继续。</p></template><section v-else class="empty"><h1>这一段专注已结束</h1><p>专注时间已经记录，任务不会自动完成。</p><button class="primary" @click="go('today')">回到今日行动</button></section></main>
   <main v-else-if="page==='settings'"><h1>设置</h1><section class="panel"><h2>孩子资料</h2><p>{{profile.nickname}} · {{profile.grade}}</p><label class="checkbox-row"><input type="checkbox" :checked="profile.reduceMotion" @change="run(()=>db.profiles.update('student',{reduceMotion:($event.target as HTMLInputElement).checked}))">减少动效</label><p class="muted small">日期按北京时间记录 · 成长森林 v0.7.0</p></section>
+  <section class="panel"><h2>成长分享设置</h2>
+   <label class="checkbox-row"><input type="checkbox" :disabled="busy" :checked="profile.childPoster!==false" @change="sharing('childPoster',$event)">允许孩子制作成长海报</label>
+   <label class="checkbox-row"><input type="checkbox" :disabled="busy" :checked="!!profile.posterNickname" @change="sharing('posterNickname',$event)">允许海报显示昵称</label>
+   <label class="checkbox-row"><input type="checkbox" :disabled="busy" :checked="!!profile.posterTags" @change="sharing('posterTags',$event)">允许展示活动方向</label>
+   <p class="small muted">昵称和活动方向每次都需手动勾选。海报仅在本机生成，不包含任务原文和个人感受。</p></section>
   <section class="panel"><button class="quiet" @click="showPin=!showPin">修改家长口令</button><form v-if="showPin" @submit.prevent="run(async()=>{await setParentPin(pin,confirmPin);notify('口令已修改，请重新进入家长管理')})"><label>新的6位数字口令<input v-model="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="new-password" required></label><label>再次输入<input v-model="confirmPin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="new-password" required></label><button class="primary" :disabled="busy">保存并退出家长管理</button></form></section>
 <section class="panel"><h2>给成长记录留一份备份</h2><p>最近生成备份：{{lastExport||'暂无记录'}}。请确认文件已保存。换设备时在新浏览器欢迎页选择“我有备份，导入记录”。</p><p>记录保存在这个浏览器里。更换设备或清理浏览器前，请先导出备份。</p><div class="actions"><button class="primary" :disabled="busy" @click="saveBackup"><img src="./assets/icons/themed/Download.svg" alt="">导出完整备份</button><label class="file-button secondary">导入备份<input type="file" accept="application/json,.json" @change="loadBackup"></label></div><p class="small muted">导入会整体替换当前记录。先预览，再确认。</p></section></main>
   <main v-else class="empty"><h1>这条小路还没找到</h1><button class="primary" @click="go('today')">回到今日行动</button></main>
+  <PosterPage v-if="posterOpen&&profile&&(page==='parent'||page==='growth'&&profile.childPoster!==false)" :key="String(profile.posterNickname)+String(profile.posterTags)+profile.nickname+rangeDates.join()" :period="{range,from:rangeDates[0]!,to:rangeDates[1]!,today}" :portrait="companionImage(profile.companion,currentStage)" :nickname="profile.posterNickname?profile.nickname:undefined" :allow-tags="!!profile.posterTags" @close="posterOpen=false" />
+  <p v-if="posterFailed" class="error" role="alert">请联网后重新打开成长海报。</p>
   <nav v-if="profile&&page!=='focus'" class="bottom-nav" :class="{'child-nav':!parentSession.unlocked}" aria-label="主导航"><a v-for="n in navigation" :key="n[0]" :href="'#/'+n[0]" :class="{active:(page===n[0]||(n[0]==='plans'&&page.startsWith('plans/'))||(n[0]==='growth'&&page==='growth/rewards')||(n[0]==='parent'&&page==='parent-gate'))}" :aria-current="(page===n[0]||(n[0]==='plans'&&page.startsWith('plans/'))||(n[0]==='growth'&&page==='growth/rewards')||(n[0]==='parent'&&page==='parent-gate'))?'page':undefined"><img :src="navIcon(n[1]!)" alt=""><span>{{n[2]}}</span></a></nav>
   <button v-if="celebration&&profile&&!modal" class="celebration" @click="celebration=undefined">
    <img :src="companionImage(profile.companion,currentStage)" alt=""><span role="status"><strong>{{celebration.title}}</strong>{{celebration.detail}}</span>
@@ -379,6 +404,8 @@ onUnmounted(()=>{clearInterval(parentTimer);document.removeEventListener('pointe
  </div>
 </template>
 <style>
+.adult .checkbox-row{scroll-margin-bottom:120px}
+.poster-entry{display:flex;align-items:center;text-align:left;justify-content:center;gap:12px;border-radius:22px;width:100%;margin:18px 0;padding:16px 10px;background:#eff5d9 linear-gradient(112deg,#e2f3d9,#fff1c9);color:#184731;border:1px solid #dbe5c9}.poster-entry img{width:clamp(50px,15vw,86px)}.poster-entry small{display:block;font-size:14px;color:#436244}.poster-entry strong{display:block;margin-top:6px;font-size:clamp(16px,4vw,20px)}
 .adult{background:#f2f6f5;color:#173d35;min-height:100vh}
 .adult .panel{background:white;border:1px solid #dce7e3;border-radius:16px;box-shadow:0 2px 6px #19453c06}
 .adult .primary,.adult .segmented .active{background:#155647;color:white;box-shadow:none}
