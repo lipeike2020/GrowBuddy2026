@@ -8,6 +8,11 @@ const emit=defineEmits<{
  progress:[note:string,mood:string];
  close:[];
 }>();
+const choice=ref<'done'|'partial'>();
+const choices=[
+ {id:'done',title:'我完成啦！',description:'做到了约定的事情',icon:'🏆'},
+ {id:'partial',title:'我做了一部分',description:'已经有了新的进步',icon:'🌱'}
+] as const;
 const result=ref<'done'|'partial'>();
 const note=ref(props.task.note??''),mood=ref(props.task.mood??'');
 const confirming=ref(false),hint=ref(false),heading=ref<HTMLElement>();
@@ -98,15 +103,18 @@ function finish(){
    <button v-if="result" type="button" :disabled="busy" @click="changeStep()">‹ 返回修改</button>
    <span>{{result?'2 / 2 · 分享感受':'1 / 2 · 回顾行动'}}</span>
   </div>
-  <h3 ref="heading" tabindex="-1">{{task.name}}<small v-if="result"> · {{result==='done'?'完成啦':'做了一部分'}}</small></h3>
+  <h3 ref="heading" tabindex="-1">{{task.name}}<small v-if="result" class="picked" :class="result">{{result==='done'?'完成啦':'做了一部分'}}</small></h3>
   <p v-if="!result" class="criteria">{{expanded?task.criteria:task.criteria.slice(0,42)}}<button v-if="task.criteria.length>42" class="more" :aria-expanded="expanded" @click="expanded=!expanded">{{expanded?'收起':'…展开'}}</button></p>
   <div class="friend">
    <img class="buddy-motion" :key="mood+String(result)" :src="result&&mood?'./assets/mood-'+mood+'.webp':portrait" alt="">
-   <p aria-live="polite">{{result?response:restored?'上次写到这里啦，选好进度就能继续。':name+'，对照约定看看，你做到哪一步啦？'}}</p>
+   <p aria-live="polite">{{result?response:choice==='done'?'做到啦！一起记下这份努力吧。':choice==='partial'?'每一小步都算数，我陪你慢慢来。':restored?'上次写到这里啦，选好进度就能继续。':name+'，对照约定看看，你做到哪一步啦？'}}</p>
   </div>
   <template v-if="!result">
-   <button class="choice" @click="changeStep('done')">✓ 我完成啦！<span>›</span></button>
-   <button class="choice sprout" @click="changeStep('partial')">🌱 我做了一部分<span>›</span></button>
+   <button v-for="item in choices" :key="item.id" type="button" class="choice" :class="item.id" :aria-pressed="choice===item.id" @click="choice=item.id">
+    <span aria-hidden="true">{{item.icon}}</span><span>{{item.title}}<small>{{item.description}}</small></span>
+    <i aria-hidden="true">{{choice===item.id?'✓':''}}</i>
+   </button>
+   <button class="primary wide" :disabled="!choice" @click="changeStep(choice)">下一步 →</button>
    <button class="quiet wide" @click="emit('close')">我再去做一会儿</button>
   </template>
   <template v-else>
@@ -148,7 +156,6 @@ function finish(){
 .steps button{padding:6px;background:none;color:inherit;min-height:44px}
 .friend img{width:64px;height:68px;object-fit:contain}
 .friend p{background:#f1f6e9;border-radius:18px 18px 18px 4px;padding:12px;font-weight:600;line-height:1.5;flex:1}
-.reflection .choice{background:#fff0cc;color:#684518;justify-content:space-between;padding:18px;border-radius:18px;font-size:19px}
 .reflection .sprout,.reflection .gentle{background:#e3f2e7;color:#235642}
 .reflection .moods{gap:6px}
 .reflection .moods button{padding:7px 0;font-size:14px;position:relative;min-width:0;white-space:nowrap;border-radius:16px;color:#38483f}
@@ -156,7 +163,7 @@ function finish(){
 .reflection .moods button:nth-child(2){background:#e6f5ec}
 .reflection .moods button:nth-child(3){background:#e5f2ff}
 .reflection .moods button:nth-child(4){background:#f2eafa}
-.reflection button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #217455}
+.reflection button:not(.choice)[aria-pressed=true]{box-shadow:inset 0 0 0 2px #217455}
 .reflection .moods [aria-pressed=true]:after{content:'✓';position:absolute;top:-5px;right:1px;color:white;background:#217455;width:19px;border-radius:50%}
 .phrases{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 .phrases button{background:#f6f3e9;color:#475746;min-height:44px;padding:7px 4px;font-size:15px;white-space:normal}
@@ -169,7 +176,6 @@ function finish(){
 .save.primary{animation:lift .3s ease-out}
 @keyframes lift{50%{transform:translateY(-3px)}}
 }
-.reflection .choice{background:#e1f1e6;color:#235642}
 .reflection .more{padding:4px;background:none;color:#146149}
 .phrases{grid-auto-rows:1fr}
 .phrases button{overflow-wrap:anywhere}
@@ -180,4 +186,17 @@ function finish(){
  .review .friend p,.review .criteria{font-size:14px;padding:6px}
  .review h3{font-size:17px}
 }
+
+.reflection .done{--ink:#166443;--wash:#e0f5e6}
+.reflection .partial{--ink:#a74b09;--wash:#ffebcf}
+.review button.choice{display:grid;grid-template-columns:32px 1fr 24px;text-align:left;background:#fffaf0;color:#433b2e;border:2px solid #ded7c8;padding:10px;gap:6px;line-height:1.3}
+.choice span:first-child{font-size:26px}
+.choice small{display:block;font-size:13px;font-weight:500}
+.choice i{border:2px solid #b4aa96;border-radius:50%;width:24px;height:24px;text-align:center;font: bold 17px/20px sans-serif}
+.review .choice[aria-pressed=true],.reflection h3 .picked{border-color:var(--ink);background:var(--wash);color:var(--ink)}
+.picked{display:inline-block;border-radius:20px;padding:3px 9px;margin-left:6px;font-size:14px}
+.choice[aria-pressed=true] i{background:var(--ink);color:white;border-color:var(--ink);animation:stamp .26s ease-out}
+@keyframes stamp{from{transform:scale(.6)}65%{transform:scale(1.2);box-shadow:0 0 0 5px white}}
+@media(prefers-reduced-motion:reduce){.choice i{animation:none!important}}
+@media(max-height:640px){.review button.choice{padding:5px 8px;font-size:16px}.review .wide{min-height:40px;padding:5px}.review .friend p{margin:0}.review .friend{min-height:42px}}
 </style>
