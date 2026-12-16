@@ -10,6 +10,7 @@ for(const dir of ['伙伴','通用','成长之星','原版57张/成就','原版5
 }
 await mkdir(path.join(out,'icons'),{recursive:true});
 for(const file of await readdir(path.join(root,'通用/功能图标')))await copyFile(path.join(root,'通用/功能图标',file),path.join(out,'icons',file));
+report.push(...(await import('./award-art.mjs')).default);
 await writeFile('public/assets/manifest.json',JSON.stringify(report,null,2));
 console.log(`${report.length} images, ${Math.round(report.reduce((n,r)=>n+r.bytes,0)/1024)} KB`);
 await import('./theme-icons.mjs');

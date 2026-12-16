@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {growthCount} from './data';
+import {growthCount, resultsBetween} from './data';
 import { parentSession } from './parent-session';
 import { registerUpdateGuard } from "./update-safety";
 import { ref,computed,onUnmounted } from 'vue';
@@ -9,7 +9,7 @@ import { type Journey,type Award,type Binding,type Settlement,type Goal,type Pla
 import { selectCompanion,maintainProgress } from './progression';
 const props=defineProps<{profile:Profile;from:string;to:string}>();
 const mode=ref('收获概览'),collection=ref('成就'),journeys=ref<Journey[]>([]),awards=ref<Award[]>([]),binding=ref<Binding>(),settlements=ref<Settlement[]>([]),goals=ref<Goal[]>([]),plans=ref<Plan[]>([]),completed=ref(0),error=ref(''),busy=ref(false),confirmNew=ref(false);
-const sub=liveQuery(async()=>({journeys:await db.journeys.toArray(),awards:await db.awards.toArray(),binding:await db.bindings.get(day()),settlements:await db.settlements.toArray(),goals:await db.goals.toArray(),plans:await db.plans.toArray(),completed:growthCount(await db.tasks.toArray(),day())})).subscribe({next:d=>{journeys.value=d.journeys;awards.value=d.awards;binding.value=d.binding;settlements.value=d.settlements;goals.value=d.goals;plans.value=d.plans;completed.value=d.completed;},error:e=>error.value=String(e)});onUnmounted(()=>sub.unsubscribe());
+const sub=liveQuery(async()=>({journeys:await db.journeys.toArray(),awards:await db.awards.toArray(),binding:await db.bindings.get(day()),settlements:await db.settlements.toArray(),goals:await db.goals.toArray(),plans:await db.plans.toArray(),completed:growthCount(await resultsBetween(day(),day()).toArray(),day())})).subscribe({next:d=>{journeys.value=d.journeys;awards.value=d.awards;binding.value=d.binding;settlements.value=d.settlements;goals.value=d.goals;plans.value=d.plans;completed.value=d.completed;},error:e=>error.value=String(e)});onUnmounted(()=>sub.unsubscribe());
 const inRange=(date:string)=>date>=props.from&&date<=props.to;
 const current=computed(()=>journeys.value.find(j=>j.companionId===props.profile.companion&&!j.endedAt)??journeys.value.filter(j=>j.companionId===props.profile.companion).sort((a,b)=>b.startedAt-a.startedAt)[0]);
 const companionName=(id:string)=>companions.find(c=>c[0]===id)?.[1]??id;

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import {computed,nextTick,onUnmounted,ref} from 'vue';
-import type {Task} from './data';
+import {computed,nextTick,onUnmounted,onMounted,watch,ref} from 'vue';
+import {db,type Task} from './data';
 
 const props=defineProps<{task:Task;portrait:string;busy:boolean;name:string}>();
 const emit=defineEmits<{
@@ -11,15 +11,36 @@ const emit=defineEmits<{
 const result=ref<'done'|'partial'>();
 const note=ref(props.task.note??''),mood=ref(props.task.mood??'');
 const confirming=ref(false),hint=ref(false),heading=ref<HTMLElement>();
-const engaged=computed(()=>!!(note.value.trim()||mood.value));
+const editor=ref<HTMLTextAreaElement>(),expanded=ref(false),restored=ref(false);
+const inserted=ref<string[]>([]);
+const draftKey= 'forest-reflection:'+db.runtimeState.epoch+':'+(props.task.exploration?'plan:'+props.task.planId:props.task.id);
+let submitted=false;
+try{
+ const saved=JSON.parse(sessionStorage.getItem(draftKey)||'null');
+ if(saved&&typeof saved.note==='string'&&Array.isArray(saved.words)){
+  note.value=saved.note;mood.value=saved.mood;inserted.value=saved.words;restored.value=true;
+ }
+}catch{}
+watch([note,mood,inserted],()=>{
+ if(submitted)return;
+ try{sessionStorage.setItem(draftKey,JSON.stringify({note:note.value,mood:mood.value,words:inserted.value}))}catch{}
+},{deep:true,flush:'sync'});
+function clearDraft(){submitted=true;try{sessionStorage.removeItem(draftKey)}catch{}}
+defineExpose({clearDraft});
+const message=computed(()=>[inserted.value.length?inserted.value.join('，')+'。':'',note.value.trim()].filter(Boolean).join('\n'));
+const limit=computed(()=>500-(inserted.value.length?inserted.value.join('，').length+2:0));
+const engaged=computed(()=>!!(message.value||mood.value));
 const canResume=computed(()=>props.task.timed!==false&&!props.task.exploration);
 const moods=[
  {id:'happy',label:'开心',reply:'你的开心也传给我啦！'},
- {id:'calm',label:'平静',reply:'安安静静做一件事，感觉也很好呀。'},
+ {id:'calm',label:'很放松',reply:'安安静静做一件事，感觉也很好呀。'},
  {id:'tired',label:'有点累',reply:'辛苦啦，喝点水，休息一下吧。'},
  {id:'sad',label:'难过',reply:'我在这里陪你。有什么想告诉我的吗？'}
 ];
-const response=computed(()=>moods.find(m=>m.id===mood.value)?.reply||
+const replies:Record<string,string>={happy:'这份开心值得记住！',calm:'放松一下，慢慢来。',tired:'今天已经很努力啦。',sad:'难过也没关系，我陪你。'};
+const variant=ref(false);
+function chooseMood(id:string){touch();variant.value=!variant.value;mood.value=mood.value===id?'':id}
+const response=computed(()=>(variant.value?replies[mood.value]:moods.find(m=>m.id===mood.value)?.reply)||
  (hint.value?'点点小表情，让我知道你的心情吧。':result.value==='partial'?'做了一部分也有进步。现在心情怎么样？':'做到啦！现在是什么心情呀？'));
 const prompts={
  partial:{title:'今天做到哪里啦？',words:['已经完成一半','时间不够了','需要一点帮助','下次想继续']},
@@ -47,63 +68,65 @@ async function changeStep(value?:'done'|'partial'){
  heading.value?.closest('.modal')?.scrollTo(0,0);
 }
 
-// Only remove phrases inserted by a tap. Never interpret free text as a chip.
-const inserted=ref<string[]>([]);
 function toggle(word:string){
  touch();
- if(inserted.value.includes(word)){
-  const i=note.value.lastIndexOf(word);
-  if(i>=0){
-   const before=note.value.slice(0,i),after=note.value.slice(i+word.length);
-   note.value=before.endsWith('，')?before.slice(0,-1)+after:before.replace(/\n$/,'')+after.replace(/^[，。]/,'').replace(/^\n/,'');
-  }
-  inserted.value=inserted.value.filter(w=>w!==word);
- }else{
-  const current=note.value;
-  note.value=!current?word+'。':inserted.value.length&&current.endsWith('。')?current.slice(0,-1)+'，'+word+'。':current+'\n'+word+'。';
-  inserted.value.push(word);
- }
+ inserted.value=inserted.value.includes(word)?inserted.value.filter(w=>w!==word):[...inserted.value,word];
 }
-function typing(){
- touch();
- inserted.value=inserted.value.filter(w=>note.value.includes(w));
+function fit(){
+ const box=editor.value;if(!box)return;
+ box.style.height='auto';box.style.height=Math.min(180,box.scrollHeight+5)+'px';
+ if(document.activeElement===box)box.scrollIntoView({block:'nearest'});
 }
+function keyboard(){
+ const vv=window.visualViewport,dialog=heading.value?.closest<HTMLElement>('.modal');
+ if(!dialog||!vv)return;
+ dialog.style.maxHeight=Math.max(140,vv.height-24)+'px';
+ dialog.style.top=(vv.offsetTop+(vv.height-window.innerHeight)/2)+'px';
+ dialog.style.position='relative';fit();
+}
+onMounted(()=>{keyboard();window.visualViewport?.addEventListener('resize',keyboard)});
+onUnmounted(()=>window.visualViewport?.removeEventListener('resize',keyboard));
+watch(result,()=>nextTick(fit));
 function finish(){
- if(result.value&&!props.busy)emit('finish',result.value,note.value.trim(),mood.value);
+ if(result.value&&!props.busy)emit('finish',result.value,message.value,mood.value);
 }
 </script>
 
 <template>
- <section class="reflection">
+ <section class="reflection" :class="{review:!result}">
   <div class="steps">
    <button v-if="result" type="button" :disabled="busy" @click="changeStep()">‹ 返回修改</button>
    <span>{{result?'2 / 2 · 分享感受':'1 / 2 · 回顾行动'}}</span>
   </div>
   <h3 ref="heading" tabindex="-1">{{task.name}}<small v-if="result"> · {{result==='done'?'完成啦':'做了一部分'}}</small></h3>
-  <p v-if="!result" class="criteria">{{task.criteria}}</p>
+  <p v-if="!result" class="criteria">{{expanded?task.criteria:task.criteria.slice(0,42)}}<button v-if="task.criteria.length>42" class="more" :aria-expanded="expanded" @click="expanded=!expanded">{{expanded?'收起':'…展开'}}</button></p>
   <div class="friend">
-   <img class="buddy-motion" :key="mood+String(result)" :src="portrait" alt="">
-   <p aria-live="polite">{{result?response:name+'，对照约定看看，你做到哪一步啦？'}}</p>
+   <img class="buddy-motion" :key="mood+String(result)" :src="result&&mood?'./assets/mood-'+mood+'.webp':portrait" alt="">
+   <p aria-live="polite">{{result?response:restored?'上次写到这里啦，选好进度就能继续。':name+'，对照约定看看，你做到哪一步啦？'}}</p>
   </div>
   <template v-if="!result">
-   <button class="choice" @click="changeStep('done')">🎉 我完成啦！<span>›</span></button>
+   <button class="choice" @click="changeStep('done')">✓ 我完成啦！<span>›</span></button>
    <button class="choice sprout" @click="changeStep('partial')">🌱 我做了一部分<span>›</span></button>
    <button class="quiet wide" @click="emit('close')">我再去做一会儿</button>
   </template>
   <template v-else>
    <div class="moods" role="group" aria-label="现在的心情">
-    <button v-for="m in moods" :key="m.id" :aria-pressed="mood===m.id" @click="touch();mood=mood===m.id?'':m.id">
+    <button v-for="m in moods" :key="m.id" :aria-pressed="mood===m.id" @click="chooseMood(m.id)">
      <img :src="'./assets/mood-'+m.id+'.webp'" alt="">{{m.label}}
     </button>
    </div>
    <label for="reflection-note">{{prompt.title}}</label>
    <div class="phrases">
-    <button v-for="w in prompt.words" :key="w" :disabled="!inserted.includes(w)&&note.length+w.length+2>500" :aria-pressed="inserted.includes(w)" @click="toggle(w)">{{w}}</button>
+    <button v-for="w in prompt.words" :key="w" :disabled="!inserted.includes(w)&&note.length+w.length+2>limit" :aria-pressed="inserted.includes(w)" @click="toggle(w)">{{w}}</button>
    </div>
-   <textarea id="reflection-note" rows="2" maxlength="500" v-model="note" @focus="touch" @input="typing" placeholder="我想说……"></textarea>
-   <p class="muted small">你和家长都能在成长记录里看到这些内容。</p>
+   <div v-if="inserted.some(w=>!prompt.words.includes(w))" class="phrases">
+    <button v-for="w in inserted.filter(w=>!prompt.words.includes(w))" :key="w" aria-pressed="true" @click="toggle(w)">{{w}} ×</button>
+   </div>
+   <p v-if="inserted.length" class="small">{{inserted.join('，')}}。</p>
+   <textarea ref="editor" id="reflection-note" rows="2" :maxlength="limit" v-model="note" @focus="touch();fit()" @input="touch();fit()" placeholder="我想说……"></textarea>
+   <p class="muted small">你和家长都能看到这条记录。</p>
    <template v-if="result==='partial'">
-    <button v-if="canResume" class="primary wide" :disabled="busy" @click="emit('progress',note,mood)">保存进度，稍后继续</button>
+    <button v-if="canResume" class="primary wide" :disabled="busy" @click="emit('progress',message,mood)">保存进度，稍后继续</button>
     <p class="small">结束本次会保留记录，不发星星，也不能改成完成。</p>
     <button v-if="!confirming" class="secondary wide" :disabled="busy" @click="confirming=true">今天先到这里</button>
     <div v-else class="criteria" role="group" aria-label="确认结束">
@@ -145,5 +168,16 @@ function finish(){
 .reflection .moods img{transition:transform .25s}
 .save.primary{animation:lift .3s ease-out}
 @keyframes lift{50%{transform:translateY(-3px)}}
+}
+.reflection .choice{background:#e1f1e6;color:#235642}
+.reflection .more{padding:4px;background:none;color:#146149}
+.phrases{grid-auto-rows:1fr}
+.phrases button{overflow-wrap:anywhere}
+@media(max-height:660px){
+ .review{gap:6px}
+ .review .choice{padding:10px;min-height:46px;font-size:17px}
+ .review .friend img{height:42px;width:42px}
+ .review .friend p,.review .criteria{font-size:14px;padding:6px}
+ .review h3{font-size:17px}
 }
 </style>

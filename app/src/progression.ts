@@ -1,5 +1,5 @@
 import { requireParent } from './parent-session';
-import { db, day, growthCount, weeklyProgress, uid, type Profile, type Task } from './data';
+import { db, day, growthCount, resultsBetween, weeklyProgress, uid, type Profile, type Task } from './data';
 import { goalSchema, planSchema, dateSchema, addDays, occursOn, advanceJourney, scheduleSnapshot, effectiveSchedule, type Goal, type Plan } from './progression-model';
 export { addDays, occursOn } from './progression-model';
 
@@ -10,17 +10,21 @@ export async function chooseWeekly(id:string,defer=false){
   const today=day(),plan=await db.plans.get(id);
   if(!plan||(await db.goals.get(plan.goalId))?.status!=='active')throw Error('请先恢复计划');
   const tasks=await db.tasks.where('planId').equals(id).toArray();
-  const {rule,active,count,target,current}=weeklyProgress(plan,tasks,today);
+  const {rule,active,count,target,current,credited}=weeklyProgress(plan,tasks,today);
   if(!active||count>=target)throw Error('本周安排已更新');
-  if(current){
+  if(!defer&&tasks.some(t=>t.flexible&&t.status==='started'&&t.date<today))throw Error('请先记录上次结果');
+  if(!defer&&credited)throw Error('今天已经完成啦');
+  const retry=current?.flexible&&current.status==='partial';
+  if(current&&!retry){
    if(defer&&current.flexible&&current.locked===undefined&&current.status==='todo'){await db.tasks.delete(current.id);return;}
    if(!defer&&['todo','started'].includes(current.status))return current.id;
    throw Error('今天的安排已有记录');
   }
   if(defer)return;
-  const old=tasks.find(t=>t.occurrenceDate===today);
+  if(retry)await db.tasks.update(current.id,{occurrenceDate:undefined});
+  const old=retry?undefined:tasks.find(t=>t.occurrenceDate===today);
   if(old&&(old.locked!==undefined||old.resultAt!==undefined))throw Error('今天已有记录');
-  const task:Task={id:old?.id??id+':'+today,planId:id,occurrenceDate:today,flexible:true,planVersion:rule.version,name:rule.taskName,category:rule.category,criteria:rule.criteria,date:today,timed:rule.timed,minutes:rule.minutes,stars:rule.stars,status:'todo',createdAt:Date.now()};
+  const task:Task={id:old?.id??uid(),planId:id,occurrenceDate:today,flexible:true,planVersion:rule.version,name:rule.taskName,category:rule.category,criteria:rule.criteria,date:today,timed:rule.timed,minutes:rule.minutes,stars:rule.stars,status:'todo',createdAt:Date.now()};
   await db.tasks.put(task);
   return task.id;
  });
@@ -60,13 +64,13 @@ export async function completeGoal(id:string,expectedVersion:number){requirePare
 
 export async function selectCompanion(companionId:Profile['companion'],newJourney=false){await db.transaction('rw',db.profiles,db.journeys,async()=>{const profile=await db.profiles.get('student');if(!profile)throw Error('请先建立档案');const history=await db.journeys.where('companionId').equals(companionId).toArray();if(!history.some(j=>!j.endedAt)&&(!history.length||newJourney))await db.journeys.add({id:uid(),companionId,stage:1,points:0,total:0,startedAt:Date.now()});await db.profiles.update('student',{companion:companionId});});}
 export async function settleDays(today=day()){await db.transaction('rw',db.tasks,db.bindings,db.settlements,db.journeys,db.awards,async()=>{
- for(const binding of (await db.bindings.toArray()).filter(b=>b.date<today).sort((a,b)=>a.date.localeCompare(b.date))){if(await db.settlements.get(binding.date))continue;const count=growthCount(await db.tasks.toArray(),binding.date),journey=await db.journeys.get(binding.journeyId);if(!journey)throw Error('旅程记录缺失');const delta=count>=4&&!journey.endedAt?1:0;await db.settlements.add({date:binding.date,journeyId:journey.id,count,delta});if(delta){const at=Date.parse(addDays(binding.date,1)+'T00:00:00+08:00'),next=advanceJourney(journey,at);await db.journeys.put(next);if(next.endedAt)await db.awards.add({id:'journey:'+journey.id,sourceType:'journey',sourceId:journey.id,assetId:'star-'+journey.companionId,name:'伙伴成长之星',at});}}
+ for(const binding of (await db.bindings.toArray()).filter(b=>b.date<today).sort((a,b)=>a.date.localeCompare(b.date))){if(await db.settlements.get(binding.date))continue;const count=growthCount(await resultsBetween(binding.date,binding.date).toArray(),binding.date),journey=await db.journeys.get(binding.journeyId);if(!journey)throw Error('旅程记录缺失');const delta=count>=4&&!journey.endedAt?1:0;await db.settlements.add({date:binding.date,journeyId:journey.id,count,delta});if(delta){const at=Date.parse(addDays(binding.date,1)+'T00:00:00+08:00'),next=advanceJourney(journey,at);await db.journeys.put(next);if(next.endedAt)await db.awards.add({id:'journey:'+journey.id,sourceType:'journey',sourceId:journey.id,assetId:'star-'+journey.companionId,name:'伙伴成长之星',at});}}
  });}
 let maintenance:Promise<void>|undefined;
 export function maintainProgress(){if(!maintenance)maintenance=(async()=>{await settleDays();
  const today=day();
  await db.transaction('rw',db.tasks,db.sessions,async()=>{
-  const expired=await db.tasks.where('date').below(today).filter(t=>!!t.flexible&&['todo','started','paused'].includes(t.status)).toArray();
+  const expired=await db.tasks.where('status').anyOf(['todo','paused']).filter(t=>t.date<today&&!!t.flexible&&t.locked===undefined).toArray();
   for(const t of expired){
    if(await db.sessions.where('taskId').equals(t.id).filter(s=>s.status!=='ended').count())continue;
    await db.tasks.update(t.id,{status:'ended'});

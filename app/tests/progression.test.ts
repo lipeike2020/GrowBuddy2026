@@ -64,6 +64,53 @@ it('无需专注的固定任务直接完成，老计划默认可计时',async()=
  expect((await db.ledger.toArray())[0]!.delta).toBe(3);
 });
 
+it('部分尝试与完成记录并存，重试当天只发一次星，恢复后仍受限',async()=>{
+ await db.goals.add(goal());await savePlan({...plan(),frequency:'weeklyCount'},0,day());
+ const id=await chooseWeekly('p');await completeTask(id!,'partial','先记住这一段');
+ const next=await chooseWeekly('p');expect(next).not.toBe(id);
+ await Promise.all([completeTask(next!,'done'),completeTask(next!,'done')]);
+ await restoreBackup(validateBackup(await exportBackup()));
+ expect((await db.tasks.get(id!))?.note).toBe('先记住这一段');
+ expect(await db.ledger.count()).toBe(1);await expect(chooseWeekly('p')).rejects.toThrow();
+});
+it('到期前启动的探索可跨日完成，不能再开一段专注',async()=>{
+ const now=Date.now(),clock=vi.spyOn(Date,'now').mockReturnValue(now);
+ const {draft}=await explore(true,true);
+ const a=await draft();await startFocus(a.id,'up',a);await finishFocus();
+ clock.mockReturnValue(now+11*86400000);
+ await expect(startFocus(a.id,'up',a)).rejects.toThrow();
+ await record(a);expect((await db.tasks.get(a.id))?.status).toBe('done');
+ expect(await db.sessions.count()).toBe(1);
+});
+it('跨周收尾保留原周次数，当天不能再领一次',async()=>{
+ const clock=vi.spyOn(Date,'now').mockReturnValue(Date.parse('2026-12-13T20:00:00+08:00'));
+ unlockParentSession();await db.goals.add(goal());const p:Plan={...plan(),frequency:'weeklyCount'};
+ await savePlan(p,0,day());const id=(await chooseWeekly('p'))!;
+ await startFocus(id,'up');await finishFocus();
+ clock.mockReturnValue(Date.parse('2026-12-14T10:00:00+08:00'));
+ await expect(chooseWeekly('p')).rejects.toThrow('上次');
+ await completeTask(id,'done');await expect(chooseWeekly('p')).rejects.toThrow('今天');
+ expect(weeklyProgress(p,await db.tasks.toArray(),day()).count).toBe(0);
+ expect(weeklyProgress(p,await db.tasks.toArray(),p.startDate).count).toBe(1);
+});
+it('新增图案授予和备份恢复，旧图案保持原编号',async()=>{
+ const {achievementIds,medalIds,achievements,medals}=await import('../src/award-catalog');
+ for(const theme of '乒乓球 羽毛球 篮球 跳绳 跳舞 围棋 引体向上 趣味数学 朗读 整理收纳 书法 少儿编程 科学实验'.split(' ')){
+  expect(achievements.filter(n=>n===theme)).toHaveLength(1);
+  expect(medals.filter(n=>n===theme)).toHaveLength(1);
+ }
+ expect(medalIds[medals.indexOf('跳绳')]).toBe('M05');
+ expect(achievementIds[achievements.indexOf('整理收纳')]).toBe('A03');
+ for(let i=20;i<30;i++){
+  const id='goal'+i,pid='plan'+i;
+  await saveGoal({...goal(id),assetId:achievementIds[i]!});
+  await savePlan({...plan(pid,id),assetId:medalIds[i]??'M05',frequency:'once'},0,day());
+  await completePlan(pid,1,true);
+  await completeGoal(id,1);
+ }
+ await restoreBackup(validateBackup(await exportBackup()));
+ expect((await db.awards.toArray()).map(a=>a.assetId)).toEqual(expect.arrayContaining([...achievementIds.slice(20),...medalIds.slice(20)]));
+});
 const goal=(id='g'):Goal=>({id,name:'读懂故事',category:'学习',criteria:'分享故事情节',description:'',assetId:'A11',status:'active',version:1,createdAt:Date.now()});
 const plan=(id='p',goalId='g'):Plan=>({id,goalId,name:'每日阅读',taskName:'阅读一段',category:'学习',criteria:'说说喜欢的情节',frequency:'daily',weekdays:[],startDate:day(),endDate:addDays(day(),10),minutes:15,stars:3,assetId:'M11',status:'active',version:1,createdAt:Date.now()});
 const task=(id:string):Task=>({id,name:'小事',category:'习惯',criteria:'完成小事',date:day(),stars:0,minutes:5,status:'todo',createdAt:Date.now()});

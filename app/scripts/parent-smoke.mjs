@@ -27,7 +27,7 @@ const shot=async name=>{
  }
  await page.setViewportSize(original);
 };
-const unlock=async()=>{await page.getByRole('button',{name:'家长入口',exact:true}).click();await page.getByLabel('6位数字口令',{exact:true}).fill('246810');await page.getByRole('button',{name:'进入家长管理',exact:true}).click();await expect(page.getByRole('heading',{name:'家长管理',exact:true})).toBeVisible();};
+const unlock=async()=>{await page.getByRole('link',{name:'我的成长',exact:true}).click();await page.getByRole('button',{name:'家长入口',exact:true}).click();await page.getByLabel('6位数字口令',{exact:true}).fill('246810');await page.getByRole('button',{name:'进入家长管理',exact:true}).click();await expect(page.getByRole('heading',{name:'家长管理',exact:true})).toBeVisible();};
 try {
  await page.goto(base+'/#/today');
  await page.getByLabel('怎么称呼你？').fill('测试小芽');await page.getByRole('button',{name:'一起出发',exact:true}).click();
@@ -64,22 +64,25 @@ try {
   await click('开心');
   await click('我自己做到了');await click('学到了新东西');
   const input=page.getByRole('textbox');
-  await expect(input).toHaveValue('我自己做到了，学到了新东西。');
+  await expect(page.getByText('我自己做到了，学到了新东西。')).toBeVisible();
   await input.fill('我自己做到了，学到了新东西。很棒');
   await click('学到了新东西');
-  await expect(input).toHaveValue('我自己做到了。很棒');
+  await expect(input).toHaveValue('我自己做到了，学到了新东西。很棒');
   await page.getByRole('button',{name:/返回修改/}).click();
   await page.getByRole('button',{name:/我做了一部分/}).click();
   await click('今天先到这里');await click('再想一想');
   await page.getByRole('button',{name:/返回修改/}).click();
   await page.getByRole('button',{name:/我完成啦/}).click();
-  await expect(input).toHaveValue('我自己做到了。很棒');
+  await expect(input).toHaveValue('我自己做到了，学到了新东西。很棒');
+  await expect(page.getByRole('button',{name:'开心'})).toHaveAttribute('aria-pressed','true');
+  await click('关闭');await click('记录完成');await page.getByRole('button',{name:/我完成啦/}).click();
+  await expect(input).toHaveValue('我自己做到了，学到了新东西。很棒');
   await expect(page.getByRole('button',{name:'开心'})).toHaveAttribute('aria-pressed','true');
   await shot('reflection');
   await click('记下这次成长');
   for(let i=0;i<2;i++){
    await page.getByRole('button',{name:new RegExp('已探索 '+i+' 次')}).click();
-   if(i)await expect(page.getByText(/不重复发星/)).toBeVisible();
+   if(i)await expect(page.getByRole('dialog').getByText(/不重复发星/)).toBeVisible();
    await click('记录一次探索');await page.getByRole('button',{name:/我完成啦/}).click();await click('记下这次发现');
    await expect(page.getByText('已探索 '+(i+1)+' 次',{exact:true})).toBeVisible();
   }
@@ -97,6 +100,8 @@ try {
   await page.getByRole('button',{name:'返回孩子界面',exact:true}).click();
   const click=name=>page.getByRole('button',{name,exact:true}).click({timeout:5000});
   await click('今天做这个');await click('改天再做');await click('今天做这个');
+  await click('记录完成');await page.getByRole('button',{name:/我做了一部分/}).click();
+  await click('今天先到这里');await click('确认结束本次');await click('再试一次');
   await click('记录完成');await page.getByRole('button',{name:/我完成啦/}).click();await click('记下这次努力');
   await expect(page.getByText('✓ 本周达成啦')).toBeVisible();
   await shot('weekly');
@@ -107,10 +112,10 @@ try {
  await page.getByLabel('我想做什么',{exact:true}).fill('整理书包');await page.getByLabel('做到什么就算完成',{exact:true}).fill('按课表放好课本');await page.getByLabel('完整完成获得星星').fill('5');await page.getByRole('button',{name:'保存安排',exact:true}).click();
  await page.getByRole('button',{name:'家长管理',exact:true}).click();await page.getByRole('link',{name:/礼品与兑换/}).click();await page.getByRole('button',{name:'奖品设置',exact:true}).click();await page.getByRole('button',{name:'添加礼品',exact:true}).click();
  await page.getByLabel('礼品名称').fill('公园野餐');await page.getByLabel('礼品说明').fill('周末一起去公园');await page.getByLabel('需要多少颗星星').fill('3');await page.getByRole('button',{name:'保存礼品',exact:true}).click();
- await page.getByRole('button',{name:'返回孩子界面',exact:true}).click();await page.getByRole('button',{name:'记录完成',exact:true}).click();await page.getByRole('button',{name:/我完成啦/}).click();await page.getByRole('button',{name:'平静',exact:true}).click();await page.getByRole('textbox').fill('今天自己整理好了');await page.getByRole('button',{name:'记下这次努力',exact:true}).click();
+ await page.getByRole('button',{name:'返回孩子界面',exact:true}).click();await page.getByRole('button',{name:'记录完成',exact:true}).click();await page.getByRole('button',{name:/我完成啦/}).click();await page.getByRole('button',{name:'很放松',exact:true}).click();await page.getByRole('textbox').fill('今天自己整理好了');await page.getByRole('button',{name:'记下这次努力',exact:true}).click();
  await expect(page.getByRole('link',{name:'成长计划',exact:true})).toBeVisible();await page.getByRole('link',{name:'我的成长',exact:true}).click();await shot('07-growth-heading');await page.getByRole('button',{name:'查看奖励',exact:false}).click();await expect(page.getByRole('button',{name:'奖品设置',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'申请兑换',exact:true}).click();await page.getByRole('button',{name:'提交申请',exact:true}).click();await expect(page.getByRole('article').getByText('等家长确认',{exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'记录兑现',exact:true})).toHaveCount(0);await shot('01-child-request');
- await unlock();await expect(page.getByText('今天自己整理好了')).toBeVisible();await expect(page.getByText('😊 平静')).toBeVisible();await page.getByRole('button',{name:'自己完成',exact:true}).click();await expect(page.getByRole('button',{name:'自己完成',exact:true})).toHaveAttribute('aria-pressed','true');
+ await unlock();await expect(page.getByText('今天自己整理好了')).toBeVisible();await expect(page.getByText('😊 很放松')).toBeVisible();await page.getByRole('button',{name:'自己完成',exact:true}).click();await expect(page.getByRole('button',{name:'自己完成',exact:true})).toHaveAttribute('aria-pressed','true');
  await shot('02-parent-mobile');await page.setViewportSize({width:1280,height:900});await shot('03-parent-desktop');await page.setViewportSize({width:390,height:844});
  await page.getByRole('link',{name:/礼品与兑换/}).click();await page.getByRole('button',{name:'兑换记录',exact:true}).click();await page.getByRole('button',{name:'确认申请',exact:true}).click();await page.getByLabel('兑现时间或约定').fill('周六下午一起去公园');await page.getByRole('button',{name:'确认并保存约定',exact:true}).click();await expect(page.getByText('兑现约定：周六下午一起去公园')).toBeVisible();await shot('04-approved');
  await page.getByRole('button',{name:'返回孩子界面',exact:true}).click();await page.getByRole('link',{name:'我的成长',exact:true}).click();await page.getByRole('button',{name:'查看奖励',exact:false}).click();await page.getByRole('button',{name:'兑换记录',exact:true}).click();await expect(page.getByRole('button',{name:'记录兑现',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'取消并退星',exact:true})).toHaveCount(0);
@@ -119,7 +124,7 @@ try {
  await page.getByRole('button',{name:'创建计划',exact:true}).click();await page.getByLabel('计划叫什么').fill('每天整理书包');await page.getByLabel('每次要做的任务').fill('对照课表整理书包');await page.getByLabel('每次做到什么就算完成').fill('按课表放好课本');await page.getByRole('button',{name:'保存计划',exact:true}).click();
  await page.getByRole('button',{name:'返回孩子界面',exact:true}).click();await page.getByRole('link',{name:'成长计划',exact:true}).click();await expect(page.getByRole('heading',{name:'学会自己整理书包'})).toBeVisible();await shot('05-child-plans');await page.setViewportSize({width:1280,height:900});await shot('08-plans-desktop');await page.getByRole('link',{name:'我的成长',exact:true}).click();await shot('09-growth-desktop');await page.setViewportSize({width:390,height:844});await page.getByRole('link',{name:'成长计划',exact:true}).click();await page.getByRole('button',{name:/每天整理书包/}).click();await expect(page.getByRole('heading',{name:'这一周怎么做'})).toBeVisible();await shot('06-plan-detail');await page.getByRole('button',{name:'去今日行动 →'}).click();await expect(page.locator('.task-card.task-target')).toContainText('对照课表整理书包');
  const other=await context.newPage();await other.goto(base+'/#/settings');await expect(other.getByRole('heading',{name:'家长入口',exact:true})).toBeVisible();await other.close();
- await page.reload();await expect(page.getByRole('button',{name:'家长入口',exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'奖品设置',exact:true})).toHaveCount(0);
+ await page.reload();await expect(page.getByRole('button',{name:'家长入口',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'奖品设置',exact:true})).toHaveCount(0);
  await unlock();await page.clock.install();await page.clock.fastForward(301_000);await expect(page.getByRole('heading',{name:'家长入口',exact:true})).toBeVisible();
  expect(errors).toEqual([]);console.log('PASS: child/parent routes, PIN, task, support, reward approval/claim, reload and tab isolation, mobile/desktop layout; no page errors.');
 } catch(error) { await page.screenshot({path:`${output}/failure.png`,fullPage:true});console.error('Page:',await page.locator('body').innerText());console.error('Runtime errors:',errors);throw error; }

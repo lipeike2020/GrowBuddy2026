@@ -6,7 +6,7 @@ import { type Prize,type Redemption,type RewardImage,imageUrl } from './reward-m
 import { savePrize,redeemPrize,approveRedemption,claimRedemption,cancelRedemption,prepareRewardImage,PrizeChangedError,rewardReport } from './rewards';
 import { rewardCatalog,rewardIconUrl,type RewardIconId } from './reward-catalog';
 import { registerUpdateGuard } from './update-safety';
-const props=defineProps<{from:string;to:string;parent:boolean}>();
+const props=defineProps<{from:string;to:string;parent:boolean;pending?:boolean}>();
 const emit=defineEmits<{back:[];notice:[message:string]}>();
 const tab=ref('可兑换'),prizes=ref<Prize[]>([]),orders=ref<Redemption[]>([]),images=ref<RewardImage[]>([]),ledger=ref<Ledger[]>([]),busy=ref(false),error=ref(''),editor=ref<Prize>(),newImage=ref<RewardImage>(),confirmation=ref<Prize>(),requestId=ref(''),action=ref<{order:Redemption;kind:'claim'|'cancel'|'approve'}>(),status=ref('全部'),all=ref(true),fulfillment=ref(''),cancelReason=ref('');
 const removeGuard=registerUpdateGuard(()=>busy.value||!!editor.value||!!confirmation.value||!!action.value);onUnmounted(removeGuard);
@@ -16,6 +16,7 @@ const records=computed(()=>orders.value.filter(o=>(all.value||(day(o.redeemedAt)
 const picture=(id?:string,iconId?:RewardIconId)=>id?imageUrl(images.value.find(i=>i.id===id)):iconId?rewardIconUrl(iconId):imageUrl(undefined);
 function selectIcon(iconId:RewardIconId){if(!editor.value)return;newImage.value=undefined;editor.value.imageId=undefined;editor.value.iconId=iconId;}
 function useTemplate(item:typeof rewardCatalog[number]){edit();Object.assign(editor.value!,item);}
+if(props.parent&&props.pending){tab.value='兑换记录';status.value='requested'}
 const labels={requested:'等家长确认',pending:'已确认 · 待兑现',claimed:'已领取',cancelled:'已取消'};
 watch([editor,confirmation,action],async()=>{await nextTick();const panel=document.querySelector<HTMLElement>('.rewards-page .reward-confirm,.rewards-page form.panel');if(panel){panel.scrollIntoView({block:'start'});panel.querySelector<HTMLElement>('input,button')?.focus({preventScroll:true});}});
 async function run(fn:()=>Promise<void>){if(busy.value)return;busy.value=true;error.value='';try{await fn();}catch(e){error.value=e instanceof Error?e.message:'保存失败，请重试';}finally{busy.value=false;}}

@@ -33,6 +33,7 @@ export class ForestDB extends Dexie {
   this.version(2).stores({tasks:'id,date,status,planId,&[planId+occurrenceDate]',goals:'id,status',plans:'id,goalId,status',awards:'id,&[sourceType+sourceId]',journeys:'id,companionId',bindings:'date',settlements:'date'});
   this.version(3).stores({prizes:'id',redemptions:'id,&requestId,prizeId,status,redeemedAt',rewardImages:'id',runtimeControl:'id',ledger:'key,taskId,redemptionId'});
   this.version(4).stores({}).upgrade(async tx=>{await tx.table('runtimeControl').update('main',{schemaVersion:4});});
+  this.version(5).stores({tasks:'id,date,status,planId,resultAt,&[planId+occurrenceDate]',sessions:'id,status,taskId,endedAt'});
   installWriteGuard(this,this.runtimeState,this.authorized);
   this.on('ready',async()=>{await this.transaction('rw',this.runtimeControl,async()=>{let control=await this.runtimeControl.get('main');if(!control){control={id:'main',schemaVersion:DATA_VERSION,epoch:this.runtimeState.epoch};await this.runtimeControl.put(control);}this.runtimeState.epoch=control.epoch;});});
  }
@@ -41,6 +42,11 @@ export const db=new ForestDB();
 import { uid } from './id';
 export { uid } from './id';
 export async function saveTask(input:Task){requireParent();const task=taskSchema.parse(input);await db.transaction('rw',db.tasks,async()=>{const old=await db.tasks.get(task.id);if(old&&['done','partial','ended'].includes(old.status))throw Error('这项任务已经记录结果。');if(old?.exploration)throw Error("请在计划中编辑探索");if(old?.locked!==undefined)task.timed=old.timed;if(old?.flexible&&task.date!==old.date)throw Error('弹性安排由孩子当天选择');if(old){task.flexible=old.flexible;task.status=old.status;task.planId=old.planId;task.occurrenceDate=old.occurrenceDate;task.pauseSource=old.pauseSource;}if(old?.locked!==undefined)task.locked=old.locked;if(old?.planId&&old.stars!==task.stars)task.rewardOverride=true;await db.tasks.put(task);});}
+export function resultsBetween(from:string,to:string){
+ const start=Date.parse(from+'T00:00:00+08:00');
+ const end=Date.parse(to+'T23:59:59.999+08:00');
+ return db.tasks.where('resultAt').between(start,end,true,true).reverse();
+}
 export function growthCount(tasks:Task[],date:string){
  const completed=tasks.filter(t=>t.status==='done'&&t.resultAt!==undefined&&day(t.resultAt)===date);
  return new Set(completed.map(t=>t.exploration?'plan:'+t.planId:'task:'+t.id)).size;
@@ -87,9 +93,10 @@ export function weeklyProgress(plan:Plan,tasks:Task[],today:string){
  const dates=Array.from({length:7},(_,i)=>addDays(monday,i)).filter(d=>d>=rule.startDate&&d<=rule.endDate);
  const target=Math.min(rule.timesPerWeek??3,dates.length);
  const entries=tasks.filter(t=>t.planId===plan.id);
- const completed=new Set(entries.filter(t=>t.flexible&&t.status==='done'&&t.resultAt!==undefined).map(t=>day(t.resultAt)).filter(d=>dates.includes(d)));
+ const completed=new Set(entries.filter(t=>t.flexible&&t.status==='done'&&t.resultAt!==undefined).map(t=>t.occurrenceDate??t.date).filter(d=>dates.includes(d)));
  const current=entries.find(t=>t.occurrenceDate===today&&!t.scheduleExcluded);
- return {rule,target,count:completed.size,current,active:rule.frequency==='weeklyCount'&&dates.includes(today)&&plan.status==='active'};
+ const credited=entries.some(t=>t.flexible&&t.status==='done'&&day(t.resultAt)===today);
+ return {rule,target,count:completed.size,credited,current,active:rule.frequency==='weeklyCount'&&dates.includes(today)&&plan.status==='active'};
 }
 export async function completeTask(id:string,result:'done'|'partial',note='',mood='',draft?:Task){
  return db.transaction('rw',[db.plans,db.tasks,db.ledger,db.sessions,db.profiles,db.journeys,db.bindings],async()=>{const task=await resolveTask(id,draft);if(['done','partial'].includes(task.status))return;if(!['todo','started'].includes(task.status))throw Error('请先恢复这项安排，再记录结果');
@@ -100,14 +107,17 @@ export async function completeTask(id:string,result:'done'|'partial',note='',moo
   const plan=await db.plans.get(task.planId!);
   if(!plan)throw Error('找不到探索计划');
   const info=explorationInfo(plan,await db.tasks.where('planId').equals(plan.id).toArray(),day(at));
-  if(!info.available)throw Error('探索已结束或暂停，请查看最新安排');
+  const finishing=task.status==='started'&&info.expired&&plan.status==='active'&&!info.fulfilled;
+  if(!info.available&&!finishing)throw Error('探索已结束或暂停，请查看最新安排');
   if(info.paid)stars=0;
  }
  let achieved=false;
  if(task.flexible&&result==='done'){
   const plan=await db.plans.get(task.planId!);
-  if(!plan||task.date!==day(at))throw Error('日期已变化，请记录部分进度后重新选择今天的安排。');
-  const progress=weeklyProgress(plan,await db.tasks.where('planId').equals(plan.id).toArray(),day(at));
+  if(!plan||(task.date!==day(at)&&task.status!=='started'))throw Error('日期已变化，请重新选择今天的安排');
+  const related=await db.tasks.where('planId').equals(plan.id).toArray();
+  const progress=weeklyProgress(plan,related,task.date);
+  if(related.some(t=>t.flexible&&t.status==='done'&&day(t.resultAt)===day(at)))throw Error('今天已完成过这项计划，请明天继续');
   if(!progress.active||progress.count>=progress.target)throw Error('本周安排已变化，请查看最新计划。');
   achieved=progress.count+1===progress.target;
  }
@@ -144,7 +154,7 @@ export function validateBackup(raw:unknown){
  const b=backupSchema.parse(raw);
  for(const [rows,key] of [[b.profiles,'id'],[b.tasks,'id'],[b.sessions,'id'],[b.segments,'id'],[b.ledger,'key'],[b.orders,'date'],[b.goals,'id'],[b.plans,'id'],[b.awards,'id'],[b.journeys,'id'],[b.bindings,'date'],[b.settlements,'date'],[b.prizes,'id'],[b.redemptions,'id'],[b.rewardImages,'id']] as const){const keys=rows.map(r=>(r as unknown as Record<string,unknown>)[key]);if(new Set(keys).size!==keys.length)throw Error('备份中存在重复记录');}
  const ids=new Set(b.tasks.map(t=>t.id)),sessions=new Set(b.sessions.map(s=>s.id)),goals=new Set(b.goals.map(g=>g.id)),plans=new Set(b.plans.map(p=>p.id)),journeys=new Set(b.journeys.map(j=>j.id));
- if(b.sessions.some(s=>!ids.has(s.taskId))||b.ledger.some(l=>l.taskId&&!ids.has(l.taskId))||b.segments.some(s=>!sessions.has(s.sessionId))||b.orders.some(o=>o.ids.some(id=>!ids.has(id)))||b.plans.some(p=>!goals.has(p.goalId))||b.tasks.some(t=>t.planId&&(!plans.has(t.planId)||(!t.exploration&&!t.occurrenceDate)))||b.bindings.some(x=>!journeys.has(x.journeyId))||b.settlements.some(x=>!journeys.has(x.journeyId)||!b.bindings.some(y=>y.date===x.date&&y.journeyId===x.journeyId)))throw Error('备份中的关联记录不完整');
+ if(b.sessions.some(s=>!ids.has(s.taskId))||b.ledger.some(l=>l.taskId&&!ids.has(l.taskId))||b.segments.some(s=>!sessions.has(s.sessionId))||b.orders.some(o=>o.ids.some(id=>!ids.has(id)))||b.plans.some(p=>!goals.has(p.goalId))||b.tasks.some(t=>t.planId&&(!plans.has(t.planId)||(!t.exploration&&!t.occurrenceDate&&!(t.flexible&&t.status==='partial'))))||b.bindings.some(x=>!journeys.has(x.journeyId))||b.settlements.some(x=>!journeys.has(x.journeyId)||!b.bindings.some(y=>y.date===x.date&&y.journeyId===x.journeyId)))throw Error('备份中的关联记录不完整');
  const rewarded=new Set<string>();
  for(const t of b.tasks.filter(t=>t.exploration)){
   if(!t.planId||t.occurrenceDate||t.flexible)throw Error('探索记录关联错误');
@@ -154,7 +164,7 @@ export function validateBackup(raw:unknown){
    rewarded.add(key);
   }
  }
- const occurrences=b.tasks.filter(t=>t.planId&&!t.exploration).map(t=>t.planId+':'+t.occurrenceDate);if(new Set(occurrences).size!==occurrences.length)throw Error('备份中存在重复计划任务');
+ const occurrences=b.tasks.filter(t=>t.planId&&t.occurrenceDate&&!t.exploration).map(t=>t.planId+':'+t.occurrenceDate);if(new Set(occurrences).size!==occurrences.length)throw Error('备份中存在重复计划任务');
  if(b.sessions.filter(s=>s.status!=='ended').length>1)throw Error('备份有多个活动计时');
  for(const t of b.tasks){const l=b.ledger.filter(l=>l.taskId===t.id);if(t.status==='done'?(t.resultAt===undefined||l.length!==1||l[0].at!==t.resultAt||l[0].delta!==(t.locked??t.stars)||l[0].key!=='task-complete:'+t.id):l.length>0)throw Error('任务与星星流水不一致');}
  for(const a of b.awards){const source=a.sourceType==='goal'?b.goals.find(g=>g.id===a.sourceId):a.sourceType==='plan'?b.plans.find(p=>p.id===a.sourceId):b.journeys.find(j=>j.id===a.sourceId);if(!source||a.id!==a.sourceType+':'+a.sourceId||('status' in source?(source.status!=='done'||source.completedAt!==a.at||source.assetId!==a.assetId):(!source.endedAt||source.endedAt!==a.at||a.assetId!=='star-'+source.companionId)))throw Error('收藏与来源记录不一致');}
@@ -180,7 +190,7 @@ export function validateBackup(raw:unknown){
  if(b.ledger.reduce((n,l)=>n+l.delta,0)<0)throw Error('备份的星星余额不能为负');
  return b;
 }
-export async function exportBackup(){if(await db.profiles.count())requireParent();return db.transaction('r',db.tables,async()=>({schemaVersion:4 as const,appVersion:'0.6.1',exportedAt:Date.now(),profiles:await db.profiles.toArray(),tasks:await db.tasks.toArray(),sessions:await db.sessions.toArray(),segments:await db.segments.toArray(),ledger:await db.ledger.toArray(),orders:await db.orders.toArray(),goals:await db.goals.toArray(),plans:await db.plans.toArray(),awards:await db.awards.toArray(),journeys:await db.journeys.toArray(),bindings:await db.bindings.toArray(),settlements:await db.settlements.toArray(),prizes:await db.prizes.toArray(),redemptions:await db.redemptions.toArray(),rewardImages:await db.rewardImages.toArray()}));}
+export async function exportBackup(){if(await db.profiles.count())requireParent();return db.transaction('r',db.tables,async()=>({schemaVersion:4 as const,appVersion:'0.6.2',exportedAt:Date.now(),profiles:await db.profiles.toArray(),tasks:await db.tasks.toArray(),sessions:await db.sessions.toArray(),segments:await db.segments.toArray(),ledger:await db.ledger.toArray(),orders:await db.orders.toArray(),goals:await db.goals.toArray(),plans:await db.plans.toArray(),awards:await db.awards.toArray(),journeys:await db.journeys.toArray(),bindings:await db.bindings.toArray(),settlements:await db.settlements.toArray(),prizes:await db.prizes.toArray(),redemptions:await db.redemptions.toArray(),rewardImages:await db.rewardImages.toArray()}));}
 
 export async function beginMaintenance(reason:string){const token=uid();await db.transaction('rw',db.runtimeControl,db.sessions,async()=>{const control=await db.runtimeControl.get('main')??{id:'main' as const,schemaVersion:DATA_VERSION,epoch:db.runtimeState.epoch};if(control.epoch!==db.runtimeState.epoch)throw Error('档案已更新，请先刷新');if(control.maintenance&&control.maintenance.until>Date.now())throw Error('另一个页面正在维护记录，请稍后');if(await db.sessions.where('status').equals('running').count())throw Error('请先在所有页面暂停专注');await db.runtimeControl.put({...control,maintenance:{token,reason,until:Date.now()+30000}});});return token;}
 export async function endMaintenance(token:string){await db.transaction('rw',db.runtimeControl,async()=>{const current=await db.runtimeControl.get('main');if(current?.maintenance?.token===token)await db.runtimeControl.put({...current,maintenance:undefined});});}

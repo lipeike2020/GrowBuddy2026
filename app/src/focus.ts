@@ -9,6 +9,11 @@ let pendingSlices:{date:string;ms:number}[]=[];
 export function elapsedDelta(mono:number,wall:number){return mono<0||mono>5500||Math.abs(mono-wall)>2000?0:mono;}
 export async function startFocus(taskId:string,mode:'countdown'|'up',draft?:Task){
  await db.transaction('rw',[db.plans,db.tasks,db.sessions],async()=>{if(await db.sessions.filter(s=>s.status!=='ended').count())throw Error('还有一段专注，请先继续或结束它。');const t=await resolveTask(taskId,draft);
+ if(t.flexible&&t.date!==day())throw Error('请先记录上次的进度，再选择今天的任务');
+ if(t.planId&&!t.exploration){
+  const plan=await db.plans.get(t.planId);
+  if(!plan||plan.status!=='active'||plan.endDate<day())throw Error('计划已结束或暂停，不能新开专注');
+ }
  if(t.timed===false)throw Error('这项任务无需专注计时');
  if(t.exploration){
   const plan=await db.plans.get(t.planId!);

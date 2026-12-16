@@ -358,5 +358,95 @@
     "source": "原版57张/勋章/M20.png",
     "file": "M20.webp",
     "bytes": 16102
+  },
+  {
+    "source": "scripts/award-art.mjs#ping",
+    "file": "A21.webp",
+    "bytes": 14470
+  },
+  {
+    "source": "scripts/award-art.mjs#ping",
+    "file": "M21.webp",
+    "bytes": 15824
+  },
+  {
+    "source": "scripts/award-art.mjs#shuttle",
+    "file": "A22.webp",
+    "bytes": 15432
+  },
+  {
+    "source": "scripts/award-art.mjs#shuttle",
+    "file": "M22.webp",
+    "bytes": 16684
+  },
+  {
+    "source": "scripts/award-art.mjs#ball",
+    "file": "A23.webp",
+    "bytes": 15494
+  },
+  {
+    "source": "scripts/award-art.mjs#ball",
+    "file": "M23.webp",
+    "bytes": 16790
+  },
+  {
+    "source": "scripts/award-art.mjs#dance",
+    "file": "A24.webp",
+    "bytes": 15394
+  },
+  {
+    "source": "scripts/award-art.mjs#dance",
+    "file": "M24.webp",
+    "bytes": 16554
+  },
+  {
+    "source": "scripts/award-art.mjs#go",
+    "file": "A25.webp",
+    "bytes": 14686
+  },
+  {
+    "source": "scripts/award-art.mjs#go",
+    "file": "M25.webp",
+    "bytes": 16628
+  },
+  {
+    "source": "scripts/award-art.mjs#pull",
+    "file": "A26.webp",
+    "bytes": 15144
+  },
+  {
+    "source": "scripts/award-art.mjs#pull",
+    "file": "M26.webp",
+    "bytes": 16706
+  },
+  {
+    "source": "scripts/award-art.mjs#brush",
+    "file": "A27.webp",
+    "bytes": 13770
+  },
+  {
+    "source": "scripts/award-art.mjs#brush",
+    "file": "M27.webp",
+    "bytes": 15526
+  },
+  {
+    "source": "scripts/award-art.mjs#code",
+    "file": "A28.webp",
+    "bytes": 14232
+  },
+  {
+    "source": "scripts/award-art.mjs#code",
+    "file": "M28.webp",
+    "bytes": 15900
+  },
+  {
+    "source": "scripts/award-art.mjs#rope",
+    "file": "A29.webp",
+    "bytes": 16838
+  },
+  {
+    "source": "scripts/award-art.mjs#read",
+    "file": "A30.webp",
+    "bytes": 15566
   }
 ]

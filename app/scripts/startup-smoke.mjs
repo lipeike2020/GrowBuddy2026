@@ -11,6 +11,8 @@ try {
  await legacyPage.getByLabel('怎么称呼你？').fill('兼容测试');
  await legacyPage.getByRole('button',{name:'一起出发'}).click();
  await expect(legacyPage.getByRole('heading',{name:'今日行动',exact:true})).toBeVisible();
+ await expect(legacyPage.getByRole('button',{name:'家长入口'})).toHaveCount(0);
+ await legacyPage.getByRole('link',{name:'我的成长',exact:true}).click();
  await legacyPage.getByRole('button',{name:'家长入口'}).click();
  const pin=legacyPage.getByLabel('6位数字口令',{exact:true});
  await pin.fill('246810');
@@ -34,7 +36,7 @@ try {
  await legacyPage.getByRole('button',{name:/我完成啦/}).click();
  await expect(legacyPage.getByRole('textbox')).toHaveValue('已整理课本');
  await legacyPage.getByRole('button',{name:'记下这次努力'}).click();
- await expect(legacyPage.getByText(/获得 1 颗星星/)).toBeVisible();
+ await expect(legacyPage.getByText('获得 1 颗星星',{exact:true})).toBeVisible();
  await legacy.close();
  const context=await browser.newContext(), page=await context.newPage(), requests=[];
  page.on('request',r=>requests.push(r.url()));
